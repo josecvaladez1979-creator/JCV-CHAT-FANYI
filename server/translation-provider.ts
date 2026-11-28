@@ -11,6 +11,25 @@ export function translationAvailable(): boolean {
   );
 }
 
+// Qwen3 es un modelo "híbrido": por defecto PIENSA antes de responder (así lo indica la
+// documentación de SiliconFlow: enable_thinking vale true si no se dice otra cosa).
+// Para traducir no hace falta: pensar encarece cada mensaje y lo vuelve más lento.
+// Solo los modelos que SiliconFlow documenta aceptan este ajuste; a los demás no se les envía.
+export function supportsThinkingSwitch(model: string): boolean {
+  return /^Qwen\/Qwen3-(8B|14B|32B|30B-A3B)$/.test(model);
+}
+
+// Tope de la respuesta, proporcional al texto: evita que un fallo del modelo
+// genere una respuesta enorme (y su costo).
+export function maxTokensFor(text: string): number {
+  return Math.min(4096, Math.max(256, text.length * 3 + 100));
+}
+
+// Si el modelo dejara su razonamiento dentro de la respuesta, se quita.
+export function cleanModelOutput(content: string): string {
+  return content.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+}
+
 export async function translateWithProvider(params: {
   source: string;
   target: string;
@@ -31,6 +50,8 @@ export async function translateWithProvider(params: {
       body: JSON.stringify({
         model,
         temperature: 0.1,
+        max_tokens: maxTokensFor(params.text),
+        ...(supportsThinkingSwitch(model) ? { enable_thinking: false } : {}),
         messages: [
           {
             role: "system",
@@ -58,7 +79,8 @@ export async function translateWithProvider(params: {
       choices?: Array<{ message?: { content?: string } }>;
     };
 
-    return result.choices?.[0]?.message?.content?.trim() || null;
+    const content = result.choices?.[0]?.message?.content;
+    return typeof content === "string" ? cleanModelOutput(content) || null : null;
   } catch (error) {
     console.error(
       "Fallo al contactar al proveedor de traducción:",
@@ -66,4 +88,4 @@ export async function translateWithProvider(params: {
     );
     return null;
   }
-                }
+}
