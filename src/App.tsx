@@ -10,6 +10,7 @@ import { AudioVoiceModal } from './components/AudioVoiceModal';
 import { CallModal, ActiveCall } from './components/CallModal';
 import { LegalTermsModal } from './components/LegalTermsModal';
 import { ProfileModal } from './components/ProfileModal';
+import { SplashScreen } from './components/SplashScreen';
 import { User, Channel, Message, LanguageCode } from './types';
 import { api } from './services/api';
 import { realtimeChat } from './services/sse';
@@ -90,6 +91,7 @@ export default function App() {
 
   // Estado de la conexión en vivo y actualización de respaldo.
   const [liveConnected, setLiveConnected] = useState(false);
+  const [liveReason, setLiveReason] = useState('');
   const [showOffline, setShowOffline] = useState(false);
   const refreshRef = useRef<(() => void) | null>(null);
 
@@ -232,9 +234,10 @@ export default function App() {
 
   // 4b) ¿Está viva la conexión en vivo? Al (re)conectar se actualiza de inmediato.
   useEffect(() => {
-    const off = realtimeChat.on('connection_status', (status: { connected: boolean }) => {
+    const off = realtimeChat.on('connection_status', (status: { connected: boolean; reason?: string }) => {
       const connected = Boolean(status?.connected);
       setLiveConnected(connected);
+      setLiveReason(connected ? '' : String(status?.reason ?? ''));
       if (connected) refreshRef.current?.();
     });
     return off;
@@ -600,12 +603,15 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#09090b] text-[#f8fafc] flex flex-col font-sans select-none">
+      <SplashScreen />
+
       {currentUser && showOffline && (
         <div
           role="status"
-          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-3 py-1.5 rounded-full bg-amber-950/90 border border-amber-500/40 text-amber-200 text-[11px] shadow-lg"
+          className="fixed bottom-36 left-1/2 -translate-x-1/2 z-40 px-3 py-1.5 rounded-full bg-amber-950/90 border border-amber-500/40 text-amber-200 text-[11px] shadow-lg"
         >
           Sin conexión en vivo · actualizando cada 5 s
+          {liveReason && <span className="block text-[10px] opacity-80 text-center">{liveReason}</span>}
         </div>
       )}
 
@@ -742,4 +748,4 @@ export default function App() {
       <LegalTermsModal isOpen={isLegalTermsOpen} onClose={() => setIsLegalTermsOpen(false)} />
     </div>
   );
-}
+          }
