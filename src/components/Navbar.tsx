@@ -66,7 +66,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           JCV
         </div>
 
-        <div className="flex items-center gap-2 truncate">
+        {/* El nombre del canal ya aparece en la barra de abajo: en el teléfono estorbaba y empujaba tu foto fuera de la pantalla. */}
+        <div className="hidden md:flex items-center gap-2 truncate">
           <span className="font-bold text-slate-100 text-xs sm:text-sm tracking-tight truncate">
             #{activeChannelName}
           </span>
@@ -84,11 +85,11 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       {/* Derecha */}
-      <div className="flex items-center gap-1.5 sm:gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {/* Llamadas: aún no disponibles (la aplicación avisa al tocarlas) */}
         <button
           onClick={onStartVoiceCall}
-          className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-emerald-400 border border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
+          className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-emerald-400 border border-slate-800 hover:border-emerald-500/40 transition-all hidden sm:flex items-center gap-1.5 cursor-pointer shadow-sm"
           title="Llamada de voz (próximamente)"
         >
           <Phone className="w-3.5 h-3.5" />
@@ -97,7 +98,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         <button
           onClick={onStartVideoCall}
-          className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-indigo-400 border border-slate-800 hover:border-indigo-500/40 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
+          className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-indigo-400 border border-slate-800 hover:border-indigo-500/40 transition-all hidden sm:flex items-center gap-1.5 cursor-pointer shadow-sm"
           title="Videollamada (próximamente)"
         >
           <Video className="w-3.5 h-3.5" />
