@@ -28,6 +28,9 @@ class RealtimeChatClient {
   private connecting = false;
   private isOpen = false;
   private lastProbeAt = 0;
+  private openTimer: ReturnType<typeof setTimeout> | null = null;
+  // Si en este tiempo no abre ni falla, se da por caída (hay redes que dejan la conexión colgada).
+  connectTimeoutMs = 10_000;
 
   private emitStatus(connected: boolean, reason?: string) {
     this.emit('connection_status', { connected, reason });
@@ -38,6 +41,7 @@ class RealtimeChatClient {
     if (this.eventSource || this.connecting) return;
 
     this.connecting = true;
+    this.emitStatus(false, 'conectando…');
     try {
       const ticket = await api.getStreamTicket();
       if (!this.wanted) return;
@@ -61,13 +65,26 @@ class RealtimeChatClient {
     const es = new EventSource('/api/chat/stream?ticket=' + encodeURIComponent(ticket));
     this.eventSource = es;
 
+    this.clearOpenTimer();
+    this.openTimer = setTimeout(() => {
+      if (this.eventSource === es && !this.isOpen) {
+        es.close();
+        this.eventSource = null;
+        this.emitStatus(false, 'el servidor no respondió a tiempo');
+        this.scheduleReconnect();
+        if (this.attempts >= 2) void this.diagnose();
+      }
+    }, this.connectTimeoutMs);
+
     es.onopen = () => {
+      this.clearOpenTimer();
       this.attempts = 0;
       this.isOpen = true;
       this.emitStatus(true);
     };
 
     es.onerror = () => {
+      this.clearOpenTimer();
       es.close();
       if (this.eventSource === es) this.eventSource = null;
       this.isOpen = false;
@@ -147,7 +164,15 @@ class RealtimeChatClient {
     this.listeners.get(event)?.forEach((cb) => cb(data));
   }
 
+  private clearOpenTimer() {
+    if (this.openTimer) {
+      clearTimeout(this.openTimer);
+      this.openTimer = null;
+    }
+  }
+
   disconnect() {
+    this.clearOpenTimer();
     this.wanted = false;
     this.isOpen = false;
     if (this.reconnectTimer) {
