@@ -14,7 +14,13 @@ import { SplashScreen } from './components/SplashScreen';
 import { User, Channel, Message, LanguageCode } from './types';
 import { api } from './services/api';
 import { realtimeChat } from './services/sse';
-import { mergeMessages } from './utils/messages';
+import { findNewIncoming, mergeMessages } from './utils/messages';
+import {
+  announceIncoming,
+  installAudioUnlock,
+  installVisibilityReset,
+  registerServiceWorker,
+} from './utils/notify';
 import { playNotificationSound } from './utils/audio';
 
 // Las llamadas y videollamadas aún no tienen servidor. Mientras sea false no se
@@ -94,6 +100,7 @@ export default function App() {
   const [liveReason, setLiveReason] = useState('');
   const [showOffline, setShowOffline] = useState(false);
   const refreshRef = useRef<(() => void) | null>(null);
+  const messagesRef = useRef<Message[]>([]);
 
   // Enlace de recuperación de cuenta (/?reset=...).
   const [resetToken, setResetToken] = useState<string | null>(null);
@@ -111,6 +118,19 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('jcv_e2ee_passphrases', JSON.stringify(channelPassphrases));
   }, [channelPassphrases]);
+
+  // Avisos: se despierta el audio con el primer toque, se borra el número de no leídos
+  // al volver a la aplicación y se registra el servicio de avisos del sistema.
+  useEffect(() => {
+    installAudioUnlock();
+    installVisibilityReset();
+    void registerServiceWorker();
+  }, []);
+
+  // Copia de los mensajes visibles para comparar sin esperar al siguiente dibujo.
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   // 0) Enlace de recuperación de cuenta: /?reset=<64 caracteres>.
   // Se lee una vez y se quita de la dirección (no queda en el historial).
@@ -257,14 +277,22 @@ export default function App() {
   // cada 30 s como red de seguridad. También al volver a abrir la aplicación.
   useEffect(() => {
     if (!currentUser?.id || !activeChannelId) return;
+    const myId = currentUser.id;
     let cancelled = false;
 
     const refresh = async () => {
       try {
         const fresh = await api.fetchMessages(activeChannelId);
-        if (!cancelled) {
-          setMessages((prev) => mergeMessages(prev, fresh.messages, fresh.serverTime));
-        }
+        if (cancelled) return;
+
+        // También se avisa de lo que llega por esta consulta: si la conexión en vivo falla,
+        // los mensajes llegan por aquí y antes no sonaban ni avisaban.
+        const before = messagesRef.current;
+        const merged = mergeMessages(before, fresh.messages, fresh.serverTime);
+        const incoming = findNewIncoming(before, merged, myId, fresh.serverTime);
+
+        setMessages((cur) => mergeMessages(cur, fresh.messages, fresh.serverTime));
+        if (incoming.length > 0) announceIncoming(incoming[incoming.length - 1], selectedLanguage);
       } catch (e) {
         // se reintenta en la siguiente vuelta
       }
@@ -282,21 +310,23 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [currentUser?.id, activeChannelId, liveConnected]);
+  }, [currentUser?.id, activeChannelId, liveConnected, selectedLanguage]);
 
   // 5) Eventos en tiempo real.
   useEffect(() => {
     const unsubNewMsg = realtimeChat.on('new_message', (newMsg: Message) => {
+      const fromOther = Boolean(currentUser && newMsg.senderId !== currentUser.id);
+      const alreadyShown = messagesRef.current.some((m) => m.id === newMsg.id);
+
       if (newMsg.channelId === activeChannelId) {
         setMessages((prev) => {
           if (prev.some((m) => m.id === newMsg.id)) return prev;
           return [...prev, newMsg];
         });
-
-        if (currentUser && newMsg.senderId !== currentUser.id) {
-          playNotificationSound('receive');
-        }
       }
+
+      // Suena y avisa por cualquier mensaje de otra persona, esté en el canal que estés viendo o no.
+      if (fromOther && !alreadyShown) announceIncoming(newMsg, selectedLanguage);
     });
 
     const unsubMsgTrans = realtimeChat.on(
@@ -393,7 +423,7 @@ export default function App() {
       unsubDeleted();
       unsubUserUpdated();
     };
-  }, [activeChannelId, currentUser, channels]);
+  }, [activeChannelId, currentUser, channels, selectedLanguage]);
 
   // ---------------- Llamadas (apagadas hasta que exista su servidor) ----------------
 
@@ -748,4 +778,4 @@ export default function App() {
       <LegalTermsModal isOpen={isLegalTermsOpen} onClose={() => setIsLegalTermsOpen(false)} />
     </div>
   );
-          }
+}
