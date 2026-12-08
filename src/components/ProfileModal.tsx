@@ -1,7 +1,15 @@
 import React, { useRef, useState } from 'react';
-import { X, Camera, Trash2, Loader2, Check } from 'lucide-react';
+import { X, Camera, Trash2, Loader2, Check, Bell, Volume2 } from 'lucide-react';
 import { User } from '../types';
 import { api } from '../services/api';
+import {
+  NotifPermission,
+  getSoundEnabled,
+  notificationPermission,
+  playReceiveSound,
+  requestNotificationPermission,
+  setSoundEnabled,
+} from '../utils/notify';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -68,6 +76,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose, cur
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [soundOn, setSoundOn] = useState<boolean>(getSoundEnabled());
+  const [permission, setPermission] = useState<NotifPermission>(notificationPermission());
 
   if (!isOpen || !currentUser) return null;
 
@@ -140,7 +150,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose, cur
           <X className="w-5 h-5" />
         </button>
 
-        <h3 className="text-lg font-bold text-slate-100">Mi foto de perfil</h3>
+        <h3 className="text-lg font-bold text-slate-100">Mi perfil</h3>
         <p className="text-xs text-slate-400 mt-1">
           La verán las personas de tus canales, junto a tus mensajes.
         </p>
@@ -206,6 +216,66 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose, cur
               <span>{done}</span>
             </div>
           )}
+
+          {/* Avisos de mensajes nuevos */}
+          <div className="w-full pt-4 mt-1 border-t border-slate-800 space-y-3 text-left">
+            <h4 className="text-xs font-bold text-slate-200 flex items-center gap-2">
+              <Bell className="w-4 h-4 text-amber-400" />
+              <span>Avisos de mensajes nuevos</span>
+            </h4>
+
+            <label className="flex items-center justify-between gap-3 text-xs text-slate-300 cursor-pointer">
+              <span className="flex items-center gap-2">
+                <Volume2 className="w-4 h-4 text-slate-400" />
+                Sonido al llegar un mensaje
+              </span>
+              <input
+                type="checkbox"
+                checked={soundOn}
+                onChange={(e) => {
+                  setSoundOn(e.target.checked);
+                  setSoundEnabled(e.target.checked);
+                }}
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={() => playReceiveSound(true)}
+              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Probar el sonido
+            </button>
+
+            {permission === 'unsupported' && (
+              <p className="text-[11px] text-slate-500">Este navegador no permite avisos del sistema.</p>
+            )}
+            {permission === 'denied' && (
+              <p className="text-[11px] text-amber-300">
+                Los avisos están bloqueados. Actívalos en los ajustes de este sitio en tu navegador.
+              </p>
+            )}
+            {permission === 'granted' && (
+              <p className="text-[11px] text-emerald-300 flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5" />
+                Avisos del sistema activados.
+              </p>
+            )}
+            {permission === 'default' && (
+              <button
+                type="button"
+                onClick={async () => setPermission(await requestNotificationPermission())}
+                className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-colors cursor-pointer"
+              >
+                Activar avisos del sistema
+              </button>
+            )}
+
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Con la aplicación abierta suena y avisa. Con la aplicación completamente cerrada
+              todavía no llegan avisos: eso necesita notificaciones "push", que están en preparación.
+            </p>
+          </div>
 
           <p className="text-[11px] text-slate-500 text-center leading-relaxed">
             Se recorta en cuadrado y se reduce en tu teléfono antes de subirla, y se borra la
