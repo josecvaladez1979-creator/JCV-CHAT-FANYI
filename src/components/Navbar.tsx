@@ -238,7 +238,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-slate-300 hover:bg-slate-800 text-left transition-colors"
                   >
                     <Camera className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Mi foto de perfil</span>
+                    <span>Mi perfil y avisos</span>
                   </button>
                 )}
                 <button
