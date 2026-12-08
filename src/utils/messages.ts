@@ -38,3 +38,20 @@ export function mergeMessages<T extends Msg>(prev: T[], fresh: T[], serverTime: 
   );
   return sameMessages(prev, merged) ? prev : merged;
 }
+
+// Mensajes que aparecen por primera vez, de OTRA persona y recientes (de hasta 1 minuto
+// antes de la hora del servidor). Sirve para avisar también cuando la conexión en vivo
+// falla y los mensajes llegan por la consulta de respaldo. Lo reciente evita "avisar"
+// del historial al abrir un canal.
+export function findNewIncoming<T extends Msg & { senderId: string }>(
+  prev: T[],
+  next: T[],
+  myId: string,
+  serverTime: number,
+  windowMs = 60_000
+): T[] {
+  const known = new Set(prev.map((m) => m.id));
+  return next.filter(
+    (m) => !known.has(m.id) && m.senderId !== myId && m.timestamp >= serverTime - windowMs
+  );
+                        }
