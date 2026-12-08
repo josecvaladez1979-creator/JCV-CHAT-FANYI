@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-// Pantalla de bienvenida: el logo sobre fondo oscuro unos segundos, UNA vez por visita
+// Pantalla de bienvenida: la imagen de marca COMPLETA (con sus bordes de neón) unos segundos, UNA vez por visita
 // (si recargas la página dentro de la misma visita ya no se repite). Tocarla la cierra.
 const SPLASH_KEY = 'jcv_splash_seen';
 const SHOW_MS = 2200;
@@ -54,19 +54,19 @@ export const SplashScreen: React.FC = () => {
       role="status"
       aria-label="Cargando JCV CHATFĀNYÌ"
       onClick={() => setPhase('fade')}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#020617] transition-opacity duration-500 ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black transition-opacity duration-500 ${
         phase === 'fade' ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
+      {/* object-contain: se ve TODA la imagen, así los bordes de neón nunca se recortan */}
       <img
-        src="/logo.png"
+        src="/splash.jpg"
         alt="JCV CHATFĀNYÌ"
         draggable={false}
-        className={`w-[72vw] max-w-[340px] h-auto select-none transition-all duration-700 ease-out ${
-          entered ? 'opacity-100 scale-100' : 'opacity-0 scale-95'
+        className={`h-full w-full object-contain select-none transition-all duration-700 ease-out ${
+          entered ? 'opacity-100 scale-100' : 'opacity-0 scale-[1.02]'
         }`}
       />
-      <div className="mt-10 h-1 w-24 rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-400 animate-pulse" />
     </div>
   );
 };
