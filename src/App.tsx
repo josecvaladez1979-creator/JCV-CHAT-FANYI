@@ -15,6 +15,7 @@ import { User, Channel, Message, LanguageCode } from './types';
 import { api } from './services/api';
 import { realtimeChat } from './services/sse';
 import { findNewIncoming, mergeMessages } from './utils/messages';
+import { syncPushSubscription } from './utils/push';
 import {
   announceIncoming,
   installAudioUnlock,
@@ -125,7 +126,21 @@ export default function App() {
     installAudioUnlock();
     installVisibilityReset();
     void registerServiceWorker();
+
+    // Al tocar un aviso con la app ya abierta, se va a ese canal.
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'open-channel' && typeof event.data.channelId === 'string') {
+        setActiveChannelId(event.data.channelId);
+      }
+    };
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onSwMessage);
   }, []);
+
+  // Con sesión: los avisos de este aparato se ligan a la cuenta actual.
+  useEffect(() => {
+    if (currentUser?.id) void syncPushSubscription();
+  }, [currentUser?.id]);
 
   // Copia de los mensajes visibles para comparar sin esperar al siguiente dibujo.
   useEffect(() => {
@@ -778,4 +793,4 @@ export default function App() {
       <LegalTermsModal isOpen={isLegalTermsOpen} onClose={() => setIsLegalTermsOpen(false)} />
     </div>
   );
-}
+                                        }
