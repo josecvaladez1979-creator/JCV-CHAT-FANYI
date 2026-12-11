@@ -331,6 +331,34 @@ export const api = {
     return data.user;
   },
 
+  // Avisos con la aplicación cerrada (push)
+  async getPushPublicKey() {
+    const res = await request('/api/push/public-key');
+    const data = await jsonOrThrow(res, 'Los avisos con la aplicación cerrada no están disponibles');
+    return data.publicKey as string;
+  },
+
+  async subscribePush(subscription: any) {
+    const res = await request('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subscription }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'No se pudo activar el aviso');
+    }
+  },
+
+  async unsubscribePush(endpoint: string) {
+    const res = await request('/api/push/unsubscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint }),
+    });
+    if (!res.ok) throw new Error('No se pudo quitar el aviso');
+  },
+
   // Cierra la sesión en el servidor (revoca la renovación) y borra el token local.
   async logout() {
     try {
