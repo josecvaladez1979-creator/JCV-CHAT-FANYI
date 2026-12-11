@@ -1,15 +1,10 @@
-import React, { useRef, useState } from 'react';
-import { X, Camera, Trash2, Loader2, Check, Bell, Volume2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X, Camera, Trash2, Loader2, Check, Bell, Volume2, Download } from 'lucide-react';
 import { User } from '../types';
 import { api } from '../services/api';
-import {
-  NotifPermission,
-  getSoundEnabled,
-  notificationPermission,
-  playReceiveSound,
-  requestNotificationPermission,
-  setSoundEnabled,
-} from '../utils/notify';
+import { getSoundEnabled, playReceiveSound, setSoundEnabled } from '../utils/notify';
+import { PushStatus, disablePush, enablePush, getPushStatus } from '../utils/push';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -77,7 +72,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose, cur
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState<boolean>(getSoundEnabled());
-  const [permission, setPermission] = useState<NotifPermission>(notificationPermission());
+  const [push, setPush] = useState<PushStatus | 'loading'>('loading');
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMsg, setPushMsg] = useState<string | null>(null);
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+
+  // Al abrir la ventana se revisa el estado real de los avisos de este aparato.
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    getPushStatus().then((status) => {
+      if (!cancelled) setPush(status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   if (!isOpen || !currentUser) return null;
 
@@ -247,34 +257,97 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose, cur
               Probar el sonido
             </button>
 
-            {permission === 'unsupported' && (
-              <p className="text-[11px] text-slate-500">Este navegador no permite avisos del sistema.</p>
+            {push === 'unsupported' && (
+              <p className="text-[11px] text-slate-500">
+                Este navegador no permite avisos con la aplicación cerrada.
+              </p>
             )}
-            {permission === 'denied' && (
+            {push === 'denied' && (
               <p className="text-[11px] text-amber-300">
                 Los avisos están bloqueados. Actívalos en los ajustes de este sitio en tu navegador.
               </p>
             )}
-            {permission === 'granted' && (
-              <p className="text-[11px] text-emerald-300 flex items-center gap-1.5">
-                <Check className="w-3.5 h-3.5" />
-                Avisos del sistema activados.
-              </p>
+            {push === 'on' && (
+              <div className="space-y-2">
+                <p className="text-[11px] text-emerald-300 flex items-center gap-1.5">
+                  <Check className="w-3.5 h-3.5" />
+                  Avisos activados, también con la aplicación cerrada.
+                </p>
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={async () => {
+                    setPushBusy(true);
+                    setPushMsg(null);
+                    await disablePush();
+                    setPush(await getPushStatus());
+                    setPushBusy(false);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Desactivar avisos
+                </button>
+              </div>
             )}
-            {permission === 'default' && (
+            {push === 'off' && (
               <button
                 type="button"
-                onClick={async () => setPermission(await requestNotificationPermission())}
-                className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-colors cursor-pointer"
+                disabled={pushBusy}
+                onClick={async () => {
+                  setPushBusy(true);
+                  setPushMsg(null);
+                  const result = await enablePush();
+                  setPush(await getPushStatus());
+                  if (!result.ok) setPushMsg(result.message ?? 'No se pudieron activar los avisos.');
+                  setPushBusy(false);
+                }}
+                className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 text-xs font-bold transition-colors cursor-pointer"
               >
-                Activar avisos del sistema
+                {pushBusy ? 'Activando…' : 'Activar avisos (también con la app cerrada)'}
               </button>
+            )}
+            {pushMsg && (
+              <p role="alert" className="text-[11px] text-rose-300">
+                {pushMsg}
+              </p>
             )}
 
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Con la aplicación abierta suena y avisa. Con la aplicación completamente cerrada
-              todavía no llegan avisos: eso necesita notificaciones "push", que están en preparación.
+              El aviso muestra quién escribió y el inicio del mensaje. Si el mensaje es cifrado, solo dice
+              "Mensaje cifrado".
             </p>
+
+            {/* Instalar la aplicación */}
+            <div className="pt-3 mt-1 border-t border-slate-800 space-y-2">
+              <h4 className="text-xs font-bold text-slate-200 flex items-center gap-2">
+                <Download className="w-4 h-4 text-sky-400" />
+                <span>Instalar la aplicación</span>
+              </h4>
+              {isInstalled ? (
+                <p className="text-[11px] text-emerald-300 flex items-center gap-1.5">
+                  <Check className="w-3.5 h-3.5" />
+                  Ya está instalada en este aparato.
+                </p>
+              ) : isInstallable ? (
+                <button
+                  type="button"
+                  onClick={() => void install()}
+                  className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Instalar la aplicación
+                </button>
+              ) : isIOS ? (
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  En iPhone: toca el botón Compartir de Safari y elige "Añadir a pantalla de inicio".
+                </p>
+              ) : (
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Abre el menú del navegador (los tres puntos) y elige "Instalar aplicación". Si esa
+                  opción no aparece, tu navegador aún no considera instalable esta página; si ya la
+                  instalaste, ábrela desde su ícono.
+                </p>
+              )}
+            </div>
           </div>
 
           <p className="text-[11px] text-slate-500 text-center leading-relaxed">
