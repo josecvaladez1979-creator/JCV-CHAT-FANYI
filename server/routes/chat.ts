@@ -28,6 +28,7 @@ import {
   toggleReaction,
 } from "../chat-service";
 import { deleteMessage } from "../message-delete";
+import { pushService } from "../push-service";
 import { asyncHandler } from "../http";
 import { requireAuth } from "../security";
 
@@ -218,6 +219,18 @@ chatRouter.post(
 
     const delivered = await emitToChannel(channel, "new_message", message);
     console.log(`[chat] mensaje entregado en vivo a ${delivered} conexión(es)`);
+
+    // Aviso del sistema para quienes tengan la aplicación cerrada. No se espera y un fallo aquí
+    // nunca impide el envío del mensaje.
+    pushService
+      .notifyNewMessage({
+        channelId: channel.id,
+        senderId: req.user!.id,
+        senderName: message.senderName,
+        text: message.text,
+        isE2EE: message.isE2EE,
+      })
+      .catch((error) => console.error("[push] error:", error instanceof Error ? error.message : error));
 
     // La traducción corre aparte: el mensaje ya se entregó.
     if (!parsed.value.isE2EE && !parsed.value.isAudio) {
