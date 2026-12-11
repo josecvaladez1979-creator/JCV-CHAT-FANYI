@@ -99,6 +99,7 @@ model User {
   channelMemberships ChannelMember[]
   reactionsGiven    MessageReaction[]
   passwordResets    PasswordReset[]
+  pushSubscriptions PushSubscription[]
 
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
@@ -409,4 +410,29 @@ model PasswordReset {
   createdAt   DateTime  @default(now())
 
   @@index([userId])
+}
+
+
+// ═══════════════════════════════════════════════
+// AVISOS PUSH — cada aparato suscrito de cada persona
+// ═══════════════════════════════════════════════
+model PushSubscription {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  @@index([userId])
+}
+
+// Valores guardados por el propio servidor (por ejemplo, sus llaves VAPID).
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }
