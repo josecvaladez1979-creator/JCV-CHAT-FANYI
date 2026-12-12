@@ -186,9 +186,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
         <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md p-6 sm:p-7 shadow-2xl relative">
           <div className="text-center mb-6">
-            <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white font-bold text-lg mb-3 shadow-lg shadow-indigo-600/30">
-              JCV
-            </div>
+            <img src="/mark.png" alt="JCV chatfānyì" draggable={false} className="h-14 w-auto mx-auto mb-3 select-none" />
             <h3 className="text-xl font-bold text-slate-100">Elige tu nueva contraseña</h3>
             <p className="text-xs text-slate-400 mt-1">
               Este enlace sirve una sola vez y vence en 1 hora.
@@ -304,9 +302,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </button>
 
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white font-bold text-lg mb-3 shadow-lg shadow-indigo-600/30">
-            JCV
-          </div>
+          <img src="/mark.png" alt="JCV chatfānyì" draggable={false} className="h-14 w-auto mx-auto mb-3 select-none" />
           <h3 className="text-xl font-bold text-slate-100">JCV CHAT FĀNYÌ</h3>
           <p className="text-xs text-slate-400 mt-1">
             Acceso a la plataforma de traducción en tiempo real
