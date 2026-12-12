@@ -61,10 +61,17 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="h-14 border-b border-slate-800/80 bg-slate-950/95 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between z-30 sticky top-0">
       {/* Izquierda: marca y canal activo */}
-      <div className="flex items-center gap-2.5 sm:gap-3 truncate">
-        <div className="flex items-center justify-center w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white font-extrabold text-xs tracking-wider shadow-md shadow-indigo-600/25 shrink-0">
-          JCV
-        </div>
+      <div className="flex flex-1 min-w-0 items-center gap-2 sm:gap-3 overflow-hidden pr-2">
+        <img
+          src="/mark.png"
+          alt="JCV"
+          draggable={false}
+          className="h-7 w-auto shrink-0 select-none"
+        />
+        {/* Si la pantalla es muy angosta, el nombre se recorta ANTES de empujar tu foto fuera. */}
+        <span className="text-[13px] sm:text-sm font-extrabold tracking-wide truncate bg-gradient-to-r from-sky-300 via-cyan-200 to-emerald-300 bg-clip-text text-transparent">
+          chatfānyì
+        </span>
 
         {/* El nombre del canal ya aparece en la barra de abajo: en el teléfono estorbaba y empujaba tu foto fuera de la pantalla. */}
         <div className="hidden md:flex items-center gap-2 truncate">
