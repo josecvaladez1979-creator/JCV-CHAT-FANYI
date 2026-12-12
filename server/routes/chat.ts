@@ -28,12 +28,13 @@ import {
   toggleReaction,
 } from "../chat-service";
 import { deleteMessage } from "../message-delete";
-import { pushService } from "../push-service";
 import { asyncHandler } from "../http";
 import { requireAuth } from "../security";
 
 // El chat es gratis: estos límites solo frenan abusos, por usuario.
 export const chatRouter = Router();
+
+let lastPushError: string | null = null;
 
 function perUser(windowMs: number, limit: number, error: string) {
   return rateLimit({
@@ -222,15 +223,23 @@ chatRouter.post(
 
     // Aviso del sistema para quienes tengan la aplicación cerrada. No se espera y un fallo aquí
     // nunca impide el envío del mensaje.
-    pushService
-      .notifyNewMessage({
-        channelId: channel.id,
-        senderId: req.user!.id,
-        senderName: message.senderName,
-        text: message.text,
-        isE2EE: message.isE2EE,
-      })
-      .catch((error) => console.error("[push] error:", error instanceof Error ? error.message : error));
+    import("../push-service")
+      .then(({ pushService }) =>
+        pushService.notifyNewMessage({
+          channelId: channel.id,
+          senderId: req.user!.id,
+          senderName: message.senderName,
+          text: message.text,
+          isE2EE: message.isE2EE,
+        })
+      )
+      .catch((error) => {
+        const detail = error instanceof Error ? error.message : String(error);
+        if (detail !== lastPushError) {
+          lastPushError = detail; // se avisa una vez por tipo de error, no en cada mensaje
+          console.error("[push] no disponible:", detail);
+        }
+      });
 
     // La traducción corre aparte: el mensaje ya se entregó.
     if (!parsed.value.isE2EE && !parsed.value.isAudio) {
