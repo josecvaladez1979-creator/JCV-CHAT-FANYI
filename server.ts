@@ -19,7 +19,6 @@ import { adminFiscalRouter } from "./server/routes/admin-fiscal";
 import { authRouter } from "./server/routes/auth";
 import { adminUsersRouter } from "./server/routes/admin-users";
 import { profileRouter } from "./server/routes/profile";
-import { pushRouter } from "./server/routes/push";
 import { recoveryRouter } from "./server/routes/recovery";
 import { startRetentionJob } from "./server/message-retention";
 import { chatRouter } from "./server/routes/chat";
@@ -97,7 +96,22 @@ app.use("/api", catalogRouter);
 app.use("/api", translateRouter);
 app.use("/api/chat", chatRouter);
 app.use("/api", profileRouter);
-app.use("/api/push", pushRouter);
+// Los avisos con la app cerrada son OPCIONALES: si falta alguno de sus archivos o su librería,
+// el chat sigue funcionando y solo estos avisos quedan apagados (con el motivo en el registro).
+let pushLoadError: string | null = null;
+app.use("/api/push", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { pushRouter } = await import("./server/routes/push");
+    pushRouter(req, res, next);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    if (detail !== pushLoadError) {
+      pushLoadError = detail;
+      console.error("[push] ruta no disponible:", detail);
+    }
+    res.status(503).json({ error: "Los avisos con la aplicación cerrada no están disponibles por ahora." });
+  }
+});
 app.use("/api", paymentsRouter);
 app.use("/api/admin", adminFiscalRouter);
 app.use("/api/admin", adminUsersRouter);
