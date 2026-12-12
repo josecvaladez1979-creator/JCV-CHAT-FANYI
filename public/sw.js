@@ -31,8 +31,9 @@ self.addEventListener('push', (event) => {
   );
 });
 
-// Al tocar el aviso: se abre la aplicación (o se trae al frente si ya está abierta).
+// Al tocar el aviso: se abre la aplicación en ese canal (o se trae al frente si ya está abierta).
 self.addEventListener('notificationclick', (event) => {
+  const channelId = event.notification.data && event.notification.data.channelId;
   event.notification.close();
   event.waitUntil(
     (async () => {
@@ -40,10 +41,13 @@ self.addEventListener('notificationclick', (event) => {
       for (const w of windows) {
         if ('focus' in w) {
           await w.focus();
+          if (channelId) w.postMessage({ type: 'open-channel', channelId });
           return;
         }
       }
-      if (self.clients.openWindow) await self.clients.openWindow('/');
+      if (self.clients.openWindow) {
+        await self.clients.openWindow(channelId ? '/join/' + encodeURIComponent(channelId) : '/');
+      }
     })()
   );
 });
