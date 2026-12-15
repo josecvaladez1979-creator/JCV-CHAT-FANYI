@@ -68,10 +68,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           draggable={false}
           className="h-7 w-auto shrink-0 select-none"
         />
-        {/* Si la pantalla es muy angosta, el nombre se recorta ANTES de empujar tu foto fuera. */}
-        <span className="text-[13px] sm:text-sm font-extrabold tracking-wide truncate bg-gradient-to-r from-sky-300 via-cyan-200 to-emerald-300 bg-clip-text text-transparent">
-          chatfānyì
-        </span>
+        {/* Ícono con el nombre chatfānyì. Tamaño fijo para que no se recorte ni empuje tu foto. */}
+        <img
+          src="/chatfanyi-logo.png"
+          alt="chatfānyì"
+          draggable={false}
+          className="h-11 w-11 shrink-0 select-none"
+        />
 
         {/* El nombre del canal ya aparece en la barra de abajo: en el teléfono estorbaba y empujaba tu foto fuera de la pantalla. */}
         <div className="hidden md:flex items-center gap-2 truncate">
@@ -105,7 +108,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         <button
           onClick={onStartVideoCall}
-          className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-indigo-400 border border-slate-800 hover:border-indigo-500/40 transition-all hidden sm:flex items-center gap-1.5 cursor-pointer shadow-sm"
+          className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-sky-300 border border-slate-800 hover:border-sky-300/40 transition-all hidden sm:flex items-center gap-1.5 cursor-pointer shadow-sm"
           title="Videollamada (próximamente)"
         >
           <Video className="w-3.5 h-3.5" />
@@ -126,10 +129,16 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Saldo y recargas */}
         <button
           onClick={onOpenSubscription}
-          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-md shadow-amber-500/15 transition-all cursor-pointer"
+          className="shrink-0 rounded-full transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+          title="Recargar saldo"
+          aria-label="Recargar saldo"
         >
-          <CreditCard className="w-3.5 h-3.5" />
-          <span>Recargar</span>
+          <img
+            src="/recargar.png"
+            alt=""
+            draggable={false}
+            className="h-9 w-9 select-none"
+          />
         </button>
 
         {onOpenLegal && (
