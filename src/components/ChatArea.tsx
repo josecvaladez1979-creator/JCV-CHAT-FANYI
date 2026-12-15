@@ -7,8 +7,6 @@ import {
   Sparkles,
   Phone,
   Video,
-  Link2,
-  Check,
   Trash2,
 } from 'lucide-react';
 import { Message, Channel, User, LanguageCode } from '../types';
@@ -85,7 +83,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [wallet, setWallet] = useState<WalletView | null>(null);
   const [showBalanceModal, setShowBalanceModal] = useState(false);
   const promptedRef = useRef(false);
-  const [copiedJoinLink, setCopiedJoinLink] = useState(false);
 
   const refreshWallet = useCallback(async () => {
     if (!currentUser) {
@@ -107,14 +104,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   useEffect(() => {
     refreshWallet();
   }, [refreshWallet]);
-
-  const handleCopyJoinLink = () => {
-    if (!channel) return;
-    const url = `${window.location.origin}/join/${channel.id}`;
-    navigator.clipboard.writeText(url);
-    setCopiedJoinLink(true);
-    setTimeout(() => setCopiedJoinLink(false), 2000);
-  };
 
   // Auto-scroll on new messages
   useEffect(() => {
@@ -288,26 +277,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <button
             data-i18n="videoCall"
             onClick={() => onStartVideoCall?.()}
-            className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-indigo-400 border border-slate-700/80 hover:border-indigo-500/40 transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm text-xs font-semibold"
+            className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-sky-300 border border-slate-700/80 hover:border-sky-300/40 transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm text-xs font-semibold"
             title={t('videoCall')}
           >
             <Video className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{t('videoCall')}</span>
           </button>
-
-          {/* Share /join/{ROOM_ID} Button */}
-          {channel && (
-            <button
-              onClick={handleCopyJoinLink}
-              className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-amber-300 border border-slate-700/80 hover:border-amber-500/40 transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm text-xs font-semibold"
-              title={`Copiar enlace directo: /join/${channel.id}`}
-            >
-              {copiedJoinLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Link2 className="w-3.5 h-3.5" />}
-              <span className="hidden md:inline font-mono text-[11px]">
-                {copiedJoinLink ? '¡Copiado!' : `/join/${channel.id.replace('chan-', '')}`}
-              </span>
-            </button>
-          )}
 
           {channel?.isE2EE && (
             <button
