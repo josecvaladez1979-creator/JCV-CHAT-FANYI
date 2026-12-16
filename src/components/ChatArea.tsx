@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Hash,
   ShieldCheck,
   Menu,
   Key,
@@ -12,6 +11,7 @@ import {
 import { Message, Channel, User, LanguageCode } from '../types';
 import { MessageItem } from './MessageItem';
 import { MessageComposer } from './MessageComposer';
+import { LanguageSelector } from './LanguageSelector';
 import { decryptE2EE, encryptE2EE } from '../utils/crypto';
 import { api } from '../services/api';
 import { QuotaExhaustedModal } from './QuotaExhaustedModal';
@@ -22,6 +22,7 @@ interface ChatAreaProps {
   messages: Message[];
   currentUser: User | null;
   viewerLanguage: LanguageCode;
+  onLanguageChange?: (lang: LanguageCode) => void;
   onOpenMobileSidebar: () => void;
   onOpenE2EESettings: () => void;
   channelPassphrase: string;
@@ -59,6 +60,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   messages,
   currentUser,
   viewerLanguage,
+  onLanguageChange,
   onOpenMobileSidebar,
   onOpenE2EESettings,
   channelPassphrase,
@@ -207,8 +209,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   return (
     <div className="flex-1 flex flex-col h-[calc(100vh-4rem)] bg-slate-950 overflow-hidden">
       {/* Channel Header */}
-      <div className="h-14 px-4 border-b border-slate-800 bg-slate-900/60 backdrop-blur-sm flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2.5 truncate">
+      <div className="relative z-30 h-14 px-4 border-b border-slate-800 bg-slate-900/60 backdrop-blur-sm flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
           <button
             onClick={onOpenMobileSidebar}
             className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800"
@@ -216,13 +218,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             <Menu className="w-5 h-5" />
           </button>
 
-          {channel?.isE2EE ? (
+          {channel?.isE2EE && (
             <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
-          ) : (
-            <Hash className="w-5 h-5 text-indigo-400 shrink-0" />
           )}
 
-          <div className="truncate">
+          <div className="min-w-0 truncate">
             <h2 className="text-sm font-bold text-slate-100 truncate flex items-center gap-2">
               <span>{channel?.name || 'Canal'}</span>
               {channel?.isE2EE && (
@@ -232,13 +232,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               )}
             </h2>
             <p className="text-[11px] text-slate-400 truncate">
-              {channel?.description || 'Canal de traducción'}
+              {(channel?.description || 'Canal de traducción').replace(/\s+en tiempo real\s*$/i, '')}
             </p>
           </div>
         </div>
 
         {/* Right header actions */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Saldo para traducir */}
           {currentUser && (
             <button
@@ -283,6 +283,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             <Video className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{t('videoCall')}</span>
           </button>
+
+          {/* Idioma en el que lees, a un lado de la cámara */}
+          {onLanguageChange && (
+            <LanguageSelector selectedLanguage={viewerLanguage} onLanguageChange={onLanguageChange} />
+          )}
 
           {channel?.isE2EE && (
             <button
