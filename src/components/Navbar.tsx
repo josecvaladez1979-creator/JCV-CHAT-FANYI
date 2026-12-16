@@ -5,22 +5,22 @@ import {
   Settings,
   LogOut,
   User as UserIcon,
-  ChevronDown,
   Phone,
   Video,
   Download,
   Scale,
   Camera,
 } from 'lucide-react';
-import { User, SUPPORTED_LANGUAGES, LanguageCode } from '../types';
+import { User, LanguageCode } from '../types';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 // Se conservan las mismas propiedades que usa App.tsx. onSwitchToVault ya no
 // se usa: Vault fue eliminado.
 interface NavbarProps {
   currentUser: User | null;
-  selectedLanguage: LanguageCode;
-  onLanguageChange: (lang: LanguageCode) => void;
+  // El idioma ahora se elige en la barra del canal (junto a la cámara).
+  selectedLanguage?: LanguageCode;
+  onLanguageChange?: (lang: LanguageCode) => void;
   activeChannelName: string;
   isE2EEEnabled: boolean;
   onStartVoiceCall: () => void;
@@ -37,8 +37,6 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentUser,
-  selectedLanguage,
-  onLanguageChange,
   activeChannelName,
   isE2EEEnabled,
   onStartVoiceCall,
@@ -52,11 +50,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenProfile,
 }) => {
   const [showUserDropdown, setShowUserDropdown] = useState(false);
-  const [showLangDropdown, setShowLangDropdown] = useState(false);
   const { isInstallable, install } = usePWAInstall();
-
-  const currentLangObj =
-    SUPPORTED_LANGUAGES.find((l) => l.code === selectedLanguage) || SUPPORTED_LANGUAGES[0];
 
   return (
     <header className="h-14 border-b border-slate-800/80 bg-slate-950/95 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between z-30 sticky top-0">
@@ -73,7 +67,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           src="/chatfanyi-logo.png"
           alt="chatfānyì"
           draggable={false}
-          className="h-11 w-11 shrink-0 select-none"
+          className="h-8 w-auto shrink-0 select-none"
         />
 
         {/* El nombre del canal ya aparece en la barra de abajo: en el teléfono estorbaba y empujaba tu foto fuera de la pantalla. */}
@@ -152,49 +146,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         )}
 
-        {/* Idioma en el que lees */}
-        <div className="relative">
-          <button
-            onClick={() => {
-              setShowLangDropdown(!showLangDropdown);
-              setShowUserDropdown(false);
-            }}
-            className="flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-850 text-slate-200 border border-slate-800 transition-colors"
-            title="Idioma en el que lees"
-          >
-            <span className="text-sm">{currentLangObj.flag}</span>
-            <ChevronDown className="w-3 h-3 text-slate-400" />
-          </button>
-
-          {showLangDropdown && (
-            <div className="absolute right-0 mt-2 w-52 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl py-1.5 z-50 max-h-72 overflow-y-auto">
-              <div className="px-3 py-1 text-[10px] font-bold uppercase text-slate-400 border-b border-slate-800">
-                Idioma en el que lees
-              </div>
-              {SUPPORTED_LANGUAGES.map((lang) => (
-                <button
-                  key={lang.code}
-                  onClick={() => {
-                    onLanguageChange(lang.code);
-                    setShowLangDropdown(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 text-xs text-left transition-colors ${
-                    selectedLanguage === lang.code
-                      ? 'bg-indigo-600/20 text-indigo-300 font-semibold'
-                      : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm">{lang.flag}</span>
-                    <span>{lang.name}</span>
-                  </div>
-                  <span className="text-[10px] text-slate-500">{lang.code.toUpperCase()}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
         <button
           onClick={onOpenSettings}
           className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-slate-900 transition-colors"
@@ -210,7 +161,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               onClick={() => {
                 setShowUserDropdown(!showUserDropdown);
-                setShowLangDropdown(false);
               }}
               className="p-0.5 rounded-full hover:ring-2 hover:ring-indigo-500 transition-all"
               aria-label="Mi cuenta"
