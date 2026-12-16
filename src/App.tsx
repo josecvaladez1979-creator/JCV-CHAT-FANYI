@@ -698,6 +698,7 @@ export default function App() {
           messages={messages}
           currentUser={currentUser}
           viewerLanguage={selectedLanguage}
+          onLanguageChange={setSelectedLanguage}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           onOpenE2EESettings={() => setIsE2EESettingsOpen(true)}
           channelPassphrase={activePassphrase}
@@ -793,4 +794,4 @@ export default function App() {
       <LegalTermsModal isOpen={isLegalTermsOpen} onClose={() => setIsLegalTermsOpen(false)} />
     </div>
   );
-                                        }
+  }
