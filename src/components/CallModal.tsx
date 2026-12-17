@@ -19,10 +19,12 @@ import { api } from '../services/api';
 import { realtimeChat } from '../services/sse';
 import { incrementCallQuota } from '../utils/quota';
 import { t } from '../jcv-world.js';
+import { CallHandshake } from '../utils/callHandshake';
 
 export interface ActiveCall {
-  channelId: string;
-  channelName: string;
+  callId: string; // lo da el servidor al pedir la llamada
+  peerId: string; // la otra persona
+  channelName: string; // nombre que se muestra (la otra persona)
   callType: 'voice' | 'video';
   isCaller: boolean;
   status: 'calling' | 'incoming' | 'connected' | 'ended';
@@ -61,9 +63,11 @@ export const CallModal: React.FC<CallModalProps> = ({
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<any>(null);
 
-  // Auto-connect timer & media setup
+  // Temporizador: cuenta desde que la otra persona contesta.
   useEffect(() => {
     if (!activeCall) return;
 
@@ -81,173 +85,174 @@ export const CallModal: React.FC<CallModalProps> = ({
     };
   }, [activeCall?.status]);
 
-  // WebRTC Peer Connection & Media Initialization
+  // El cierre y los avisos usan siempre la versión más reciente de onEndCall.
+  const onEndCallRef = useRef(onEndCall);
+  onEndCallRef.current = onEndCall;
+
+  // ------------------------------------------------------------------
+  // Conexión de la llamada (WebRTC). El orden importa:
+  //  1) Quien contesta prepara micrófono/cámara y conexión, y SOLO entonces avisa "listo".
+  //  2) Quien llama, al recibir "listo", crea la oferta y la manda.
+  //  3) Quien contesta responde. Los candidatos que lleguen antes se guardan y se aplican después.
+  // Así nada se pierde aunque el permiso de cámara tarde en aceptarse.
+  // Depende solo de la llamada (no de su estado) para no reiniciarse a media conexión.
+  // ------------------------------------------------------------------
+  const isIncoming = activeCall?.status === 'incoming';
   useEffect(() => {
-    if (!activeCall || activeCall.status === 'incoming') {
-      return;
-    }
+    if (!activeCall || isIncoming) return;
 
-    let isMounted = true;
+    const callId = activeCall.callId;
+    const isCaller = activeCall.isCaller;
+    const callType = activeCall.callType;
 
-    const startMediaAndRTC = async () => {
+    let cancelled = false;
+    let pc: RTCPeerConnection | null = null;
+    const remoteAudio = new Audio();
+    remoteAudio.autoplay = true;
+    remoteAudioRef.current = remoteAudio;
+
+    const send = (signal: Record<string, unknown>) =>
+      api.sendWebRTCSignal({ callId, ...signal }).catch((err) => {
+        console.warn('Señal de llamada no enviada:', err);
+        throw err;
+      });
+
+    const handshake = new CallHandshake(isCaller, send);
+
+    // Las señales de la otra persona se escuchan desde el primer momento.
+    const unsubSignal = realtimeChat.on('webrtc_signal', async (signal: any) => {
+      if (cancelled || signal?.callId !== callId) return;
       try {
-        const constraints: MediaStreamConstraints = {
-          audio: true,
-          video: activeCall.callType === 'video' ? { facingMode: 'user', width: 640, height: 480 } : false,
+        await handshake.onSignal(signal);
+      } catch (e) {
+        console.warn('Error al procesar una señal de llamada:', e);
+      }
+    });
+
+    const start = async () => {
+      try {
+        const getMedia = async (): Promise<MediaStream> => {
+          if (existingStream && existingStream.active && existingStream.getTracks().some((t) => t.readyState === 'live')) {
+            return existingStream;
+          }
+          const globalStream = (window as any).localStream;
+          if (globalStream && globalStream.active && globalStream.getTracks().some((t: any) => t.readyState === 'live')) {
+            return globalStream;
+          }
+          let media: MediaStream;
+          try {
+            media = await navigator.mediaDevices.getUserMedia({
+              audio: true,
+              video: callType === 'video' ? { facingMode: 'user', width: 640, height: 480 } : false,
+            });
+          } catch (mediaErr) {
+            console.warn('Sin cámara, se intenta solo con micrófono:', mediaErr);
+            media = await navigator.mediaDevices.getUserMedia({ audio: true });
+          }
+          localStorage.setItem('jcv_perm_granted', 'true');
+          (window as any).localStream = media;
+          return media;
         };
 
-        let stream: MediaStream;
-        const globalStream = (window as any).localStream;
-
-        if (existingStream && existingStream.active && existingStream.getTracks().some((t) => t.readyState === 'live')) {
-          stream = existingStream;
-        } else if (globalStream && globalStream.active && globalStream.getTracks().some((t: any) => t.readyState === 'live')) {
-          stream = globalStream;
-        } else {
+        const getIce = async (): Promise<RTCIceServer[]> => {
           try {
-            stream = await navigator.mediaDevices.getUserMedia(constraints);
-            localStorage.setItem('jcv_perm_granted', 'true');
-            (window as any).localStream = stream;
-          } catch (mediaErr) {
-            console.warn('Camera/Mic permission warning, trying audio only:', mediaErr);
-            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            localStorage.setItem('jcv_perm_granted', 'true');
-            (window as any).localStream = stream;
+            const cfg = await api.getIceServers();
+            if (Array.isArray(cfg?.iceServers) && cfg.iceServers.length > 0) return cfg.iceServers;
+          } catch (e) {
+            console.warn('Se usan los servidores de conexión por defecto:', e);
           }
-        }
+          return [{ urls: 'stun:stun.l.google.com:19302' }];
+        };
 
-        if (!isMounted) {
+        const [stream, iceServers] = await Promise.all([getMedia(), getIce()]);
+        if (cancelled) {
+          if (stream !== existingStream) stream.getTracks().forEach((t) => t.stop());
           return;
         }
 
         localStreamRef.current = stream;
-        if (localVideoRef.current) {
-          localVideoRef.current.srcObject = stream;
-        }
+        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
-        // Initialize RTCPeerConnection with STUN servers
-        const pc = new RTCPeerConnection({
-          iceServers: [
-            { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' },
-          ],
-        });
+        pc = new RTCPeerConnection({ iceServers });
         peerConnectionRef.current = pc;
+        stream.getTracks().forEach((track) => pc!.addTrack(track, stream));
 
-        // Add local tracks
-        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-
-        // Handle remote tracks
         pc.ontrack = (event) => {
-          if (remoteVideoRef.current && event.streams[0]) {
-            remoteVideoRef.current.srcObject = event.streams[0];
-          }
+          const remote = event.streams[0];
+          if (!remote) return;
+          remoteStreamRef.current = remote;
+          // El sonido sale siempre por este reproductor (también con la llamada minimizada).
+          remoteAudio.srcObject = remote;
+          remoteAudio.play().catch(() => {});
+          if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
         };
 
-        // Handle ICE candidates
         pc.onicecandidate = (event) => {
-          if (event.candidate && currentUser) {
-            api.sendWebRTCSignal({
-              channelId: activeCall.channelId,
-              senderId: currentUser.id,
-              senderName: currentUser.name,
-              senderAvatar: currentUser.avatar,
-              signalType: 'ice_candidate',
-              callType: activeCall.callType,
-              candidate: event.candidate,
-            });
+          if (event.candidate) {
+            send({ signalType: 'ice_candidate', candidate: event.candidate.toJSON() }).catch(() => {});
           }
         };
 
-        // If caller, create Offer
-        if (activeCall.isCaller) {
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-
-          if (currentUser) {
-            await api.sendWebRTCSignal({
-              channelId: activeCall.channelId,
-              senderId: currentUser.id,
-              senderName: currentUser.name,
-              senderAvatar: currentUser.avatar,
-              signalType: 'offer',
-              callType: activeCall.callType,
-              sdp: offer,
-              e2ee: true,
-            });
+        pc.onconnectionstatechange = () => {
+          if (pc?.connectionState === 'failed') {
+            alert('No se pudo conectar la llamada. Revisa tu conexión e inténtalo de nuevo.');
+            onEndCallRef.current();
           }
-        }
+        };
+
+        // Quien contesta avisa que está listo; quien llama manda la oferta cuando el otro ya lo está.
+        await handshake.attach(pc);
       } catch (err) {
-        console.error('Error starting WebRTC media:', err);
+        if (cancelled) return;
+        console.error('Error al iniciar la llamada:', err);
+        alert('No se pudo iniciar la llamada. Revisa los permisos de micrófono y cámara.');
+        onEndCallRef.current();
       }
     };
 
-    startMediaAndRTC();
+    start();
 
     return () => {
-      isMounted = false;
+      cancelled = true;
+      unsubSignal();
+      remoteAudio.srcObject = null;
+      remoteAudioRef.current = null;
+      remoteStreamRef.current = null;
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => t.stop());
         localStreamRef.current = null;
       }
+      (window as any).localStream = null;
       if (peerConnectionRef.current) {
         peerConnectionRef.current.close();
         peerConnectionRef.current = null;
       }
     };
-  }, [activeCall?.status, activeCall?.channelId]);
+  }, [activeCall?.callId, isIncoming]);
 
-  // Listen to remote signaling events (Offer, Answer, ICE candidate)
+  // Los <video> cambian al minimizar o expandir: se vuelve a conectar la imagen.
   useEffect(() => {
-    if (!activeCall || activeCall.status === 'incoming') return;
-
-    const unsubSignal = realtimeChat.on('webrtc_signal', async (signal) => {
-      if (signal.channelId !== activeCall.channelId || signal.senderId === currentUser?.id) {
-        return;
-      }
-
-      const pc = peerConnectionRef.current;
-      if (!pc) return;
-
-      try {
-        if (signal.signalType === 'offer' && !activeCall.isCaller) {
-          await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-
-          if (currentUser) {
-            await api.sendWebRTCSignal({
-              channelId: activeCall.channelId,
-              senderId: currentUser.id,
-              senderName: currentUser.name,
-              senderAvatar: currentUser.avatar,
-              signalType: 'answer',
-              callType: activeCall.callType,
-              sdp: answer,
-            });
-          }
-        } else if (signal.signalType === 'answer' && activeCall.isCaller) {
-          if (pc.signalingState !== 'stable') {
-            await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
-          }
-        } else if (signal.signalType === 'ice_candidate') {
-          if (signal.candidate) {
-            await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
-          }
-        } else if (signal.signalType === 'call_ended') {
-          onEndCall();
-        }
-      } catch (e) {
-        console.warn('Signaling processing notice:', e);
-      }
-    });
-
-    return () => {
-      unsubSignal();
-    };
-  }, [activeCall, currentUser, onEndCall]);
+    if (remoteVideoRef.current && remoteStreamRef.current && remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
+      remoteVideoRef.current.srcObject = remoteStreamRef.current;
+    }
+    if (localVideoRef.current && localStreamRef.current && localVideoRef.current.srcObject !== localStreamRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+    }
+  });
 
   if (!activeCall) return null;
+
+  // Se muestra siempre a la OTRA persona (quien llama se veía a sí mismo).
+  const peer =
+    activeCall.isCaller && activeCall.targetUser
+      ? { name: activeCall.targetUser.name, avatar: activeCall.targetUser.avatar }
+      : activeCall.caller;
+  const initial = (peer.name?.trim()[0] || '?').toUpperCase().replace(/[<>&"']/g, '?');
+  const peerAvatar =
+    peer.avatar ||
+    `data:image/svg+xml;utf8,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#4f46e5"/><text x="50" y="66" font-size="48" text-anchor="middle" fill="#ffffff" font-family="sans-serif">${initial}</text></svg>`
+    )}`;
 
   // Toggle Mute Audio
   const toggleMute = () => {
@@ -354,8 +359,8 @@ export const CallModal: React.FC<CallModalProps> = ({
         <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-sm p-6 text-center shadow-2xl animate-in zoom-in-95">
           <div className="relative mx-auto w-20 h-20 mb-4">
             <img
-              src={activeCall.caller.avatar}
-              alt={activeCall.caller.name}
+              src={peerAvatar}
+              alt={peer.name}
               className="w-20 h-20 rounded-full object-cover ring-4 ring-indigo-500/40"
             />
             <span className="absolute -bottom-1 -right-1 p-1.5 rounded-full bg-indigo-600 text-white shadow-md">
@@ -363,13 +368,13 @@ export const CallModal: React.FC<CallModalProps> = ({
             </span>
           </div>
 
-          <h3 className="text-base font-bold text-slate-100">{activeCall.caller.name}</h3>
+          <h3 className="text-base font-bold text-slate-100">{peer.name}</h3>
           <p className="text-xs text-indigo-400 font-medium mt-0.5">
             Llamada entrante de {activeCall.callType === 'video' ? 'video' : 'voz'}
           </p>
           <div className="mt-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[11px] font-mono">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Cifrado E2EE (AES-256)</span>
+            <span>Cifrado de extremo a extremo</span>
           </div>
 
           <div className="flex items-center justify-center gap-6 mt-8">
@@ -402,15 +407,15 @@ export const CallModal: React.FC<CallModalProps> = ({
       <div className="fixed bottom-5 right-5 z-50 bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-3 flex items-center gap-3 w-80 animate-in slide-in-from-bottom-5">
         <div className="relative w-10 h-10 shrink-0">
           <img
-            src={activeCall.caller.avatar}
-            alt={activeCall.caller.name}
+            src={peerAvatar}
+            alt={peer.name}
             className="w-10 h-10 rounded-full object-cover ring-2 ring-emerald-500"
           />
           <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full ring-2 ring-slate-900" />
         </div>
 
         <div className="flex-1 truncate">
-          <p className="text-xs font-bold text-slate-100 truncate">{activeCall.caller.name}</p>
+          <p className="text-xs font-bold text-slate-100 truncate">{peer.name}</p>
           <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 font-mono">
             <ShieldCheck className="w-3 h-3 shrink-0" />
             <span>{formatTimer(callDuration)}</span>
@@ -456,10 +461,10 @@ export const CallModal: React.FC<CallModalProps> = ({
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-mono font-medium">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span data-i18n="encrypted">{t('encrypted')} (AES-256)</span>
+              <span data-i18n="encrypted">{t('encrypted')} (DTLS-SRTP)</span>
             </span>
             <span className="text-xs font-mono text-slate-300 bg-slate-900/60 px-2 py-0.5 rounded-full border border-slate-700">
-              {activeCall.status === 'calling' ? 'Conectando...' : formatTimer(callDuration)}
+              {activeCall.status === 'calling' ? 'Llamando…' : formatTimer(callDuration)}
             </span>
           </div>
 
@@ -481,6 +486,7 @@ export const CallModal: React.FC<CallModalProps> = ({
                 ref={remoteVideoRef}
                 autoPlay
                 playsInline
+                muted
                 className="w-full h-full object-cover"
               />
 
@@ -507,8 +513,8 @@ export const CallModal: React.FC<CallModalProps> = ({
               <div className="relative">
                 <div className="w-28 h-28 rounded-full ring-8 ring-indigo-500/20 overflow-hidden shadow-2xl">
                   <img
-                    src={activeCall.caller.avatar}
-                    alt={activeCall.caller.name}
+                    src={peerAvatar}
+                    alt={peer.name}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -518,7 +524,7 @@ export const CallModal: React.FC<CallModalProps> = ({
               </div>
 
               <div className="text-center">
-                <h3 className="text-lg font-bold text-white">{activeCall.caller.name}</h3>
+                <h3 className="text-lg font-bold text-white">{peer.name}</h3>
                 <p className="text-xs text-indigo-400 font-medium">#{activeCall.channelName}</p>
                 <div className="flex items-center justify-center gap-1 mt-3">
                   {[30, 60, 90, 50, 80, 40, 70, 95, 60, 40, 75, 50].map((h, i) => (
