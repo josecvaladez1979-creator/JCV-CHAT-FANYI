@@ -13,9 +13,10 @@ import { LanguageCode, SUPPORTED_LANGUAGES } from '../types';
 import { VoiceRecorder, playNotificationSound } from '../utils/audio';
 import { t } from '../jcv-world.js';
 
-// Las notas de voz todavía no tienen traducción de audio ni cobro, y el
-// servidor las rechaza. Se conserva el código para cuando existan.
-const VOICE_NOTES_ENABLED = false;
+// Notas de voz: se guardan en el servidor (privadas) y se borran solas a los 4 días.
+// Duran como máximo 2 minutos. Todavía no se transcriben ni se traducen.
+const VOICE_NOTES_ENABLED = true;
+const MAX_RECORD_SECONDS = 120;
 
 interface MessageComposerProps {
   onSendMessage: (params: {
@@ -94,10 +95,13 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
     }
   };
 
-  // ---- Notas de voz (apagadas hasta que existan en el servidor) ----
+  // ---- Notas de voz ----
+  // En canales o mensajes cifrados no hay notas de voz todavía (el audio no iría cifrado).
+  const voiceBlockedByE2EE = isChannelE2EE || e2eeEnabled;
+  const stopRef = useRef<() => void>(() => {});
 
   const startRecording = async () => {
-    if (!VOICE_NOTES_ENABLED) return;
+    if (!VOICE_NOTES_ENABLED || voiceBlockedByE2EE) return;
 
     try {
       const recorder = new VoiceRecorder();
@@ -106,7 +110,11 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
       setRecordDuration(0);
 
       timerRef.current = setInterval(() => {
-        setRecordDuration((prev) => prev + 1);
+        setRecordDuration((prev) => {
+          // Al llegar al máximo se corta y se envía sola.
+          if (prev + 1 >= MAX_RECORD_SECONDS) setTimeout(() => stopRef.current(), 0);
+          return prev + 1;
+        });
       }, 1000);
 
       await recorder.start((normalizedData) => {
@@ -146,6 +154,8 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
       recorderRef.current = null;
     }
   };
+
+  stopRef.current = stopAndSendRecording;
 
   const cancelRecording = () => {
     if (recorderRef.current) {
@@ -211,7 +221,10 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
         <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-rose-950/40 border border-rose-800/60 shadow-lg animate-pulse">
           <div className="flex items-center gap-2 text-rose-400 font-mono text-xs shrink-0">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
-            <span>0:{recordDuration.toString().padStart(2, '0')}</span>
+            <span>
+              {Math.floor(recordDuration / 60)}:{(recordDuration % 60).toString().padStart(2, '0')}
+              <span className="opacity-60"> / 2:00</span>
+            </span>
           </div>
 
           <div className="flex-1 flex items-center justify-center gap-1 h-7 px-2">
@@ -259,13 +272,17 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
             <button
               type="button"
               onClick={startRecording}
-              disabled={!VOICE_NOTES_ENABLED || isProcessingAudio}
+              disabled={!VOICE_NOTES_ENABLED || voiceBlockedByE2EE || isProcessingAudio}
               className={`p-2 rounded-xl transition-colors ${
-                VOICE_NOTES_ENABLED
+                VOICE_NOTES_ENABLED && !voiceBlockedByE2EE
                   ? 'text-slate-400 hover:text-indigo-300 hover:bg-slate-700/80 cursor-pointer'
                   : 'text-slate-600 cursor-not-allowed'
               }`}
-              title={VOICE_NOTES_ENABLED ? 'Grabar nota de voz' : 'Notas de voz: próximamente'}
+              title={
+                voiceBlockedByE2EE
+                  ? 'Las notas de voz no están disponibles con el cifrado activado'
+                  : 'Grabar nota de voz (hasta 2 minutos)'
+              }
               aria-label="Notas de voz"
             >
               {isProcessingAudio ? (
