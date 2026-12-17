@@ -90,11 +90,11 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Derecha */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        {/* Llamadas: aún no disponibles (la aplicación avisa al tocarlas) */}
+        {/* Llamadas */}
         <button
           onClick={onStartVoiceCall}
           className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-emerald-400 border border-slate-800 hover:border-emerald-500/40 transition-all hidden sm:flex items-center gap-1.5 cursor-pointer shadow-sm"
-          title="Llamada de voz (próximamente)"
+          title="Llamada de voz"
         >
           <Phone className="w-3.5 h-3.5" />
           <span className="hidden md:inline text-xs font-semibold">Tel</span>
@@ -103,7 +103,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <button
           onClick={onStartVideoCall}
           className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-sky-300 border border-slate-800 hover:border-sky-300/40 transition-all hidden sm:flex items-center gap-1.5 cursor-pointer shadow-sm"
-          title="Videollamada (próximamente)"
+          title="Videollamada"
         >
           <Video className="w-3.5 h-3.5" />
           <span className="hidden md:inline text-xs font-semibold">Video</span>
