@@ -1,5 +1,5 @@
 import { prisma } from "./db";
-import { buildPushPayload, createThrottle, topicFor, type PushSubscriptionInput } from "./push-rules";
+import { buildCallPayload, buildPushPayload, createThrottle, topicFor, type PushSubscriptionInput } from "./push-rules";
 
 // ========================================================
 // NOTIFICACIONES PUSH — avisos con la aplicación CERRADA
@@ -119,6 +119,37 @@ export function createPushService(deps: PushDeps = {}) {
     return pending;
   }
 
+  // Envía un mismo aviso a varios aparatos y limpia los que ya no existen.
+  async function deliver(
+    ctx: { webpush: WebPush },
+    subs: { id: string; endpoint: string; p256dh: string; auth: string }[],
+    payload: string,
+    options: Record<string, unknown>
+  ): Promise<{ sent: number; removed: number; failed: number }> {
+    const result = { sent: 0, removed: 0, failed: 0 };
+
+    await mapLimit(subs, 8, async (s) => {
+      try {
+        await ctx.webpush.sendNotification(
+          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+          payload,
+          options
+        );
+        result.sent++;
+      } catch (error: any) {
+        // 404/410: el aparato ya no existe (se desinstaló o quitó el permiso): se borra.
+        if (error?.statusCode === 404 || error?.statusCode === 410) {
+          await prisma.pushSubscription.deleteMany({ where: { id: s.id } }).catch(() => {});
+          result.removed++;
+        } else {
+          result.failed++;
+        }
+      }
+    });
+
+    return result;
+  }
+
   return {
     async getPublicKey(): Promise<string | null> {
       return (await init())?.publicKey ?? null;
@@ -156,10 +187,10 @@ export function createPushService(deps: PushDeps = {}) {
       isE2EE: boolean;
       isAudio?: boolean;
     }): Promise<{ sent: number; removed: number; failed: number }> {
-      const result = { sent: 0, removed: 0, failed: 0 };
+      const empty = { sent: 0, removed: 0, failed: 0 };
 
       const ctx = await init();
-      if (!ctx) return result;
+      if (!ctx) return empty;
 
       const members = await prisma.channelMember.findMany({
         where: { channelId: input.channelId },
@@ -168,37 +199,44 @@ export function createPushService(deps: PushDeps = {}) {
       const recipients = members
         .map((m) => m.userId)
         .filter((id) => id !== input.senderId && !throttle.hit(`${id}:${input.channelId}`));
-      if (recipients.length === 0) return result;
+      if (recipients.length === 0) return empty;
 
       const subs = await prisma.pushSubscription.findMany({
         where: { userId: { in: recipients } },
         take: 1000,
       });
-      if (subs.length === 0) return result;
+      if (subs.length === 0) return empty;
 
       const payload = JSON.stringify(buildPushPayload(input));
       const topic = topicFor(input.channelId);
 
-      await mapLimit(subs, 8, async (s) => {
-        try {
-          await ctx.webpush.sendNotification(
-            { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-            payload,
-            { TTL: 3600, urgency: "normal", topic }
-          );
-          result.sent++;
-        } catch (error: any) {
-          // 404/410: el aparato ya no existe (se desinstaló o quitó el permiso): se borra.
-          if (error?.statusCode === 404 || error?.statusCode === 410) {
-            await prisma.pushSubscription.deleteMany({ where: { id: s.id } }).catch(() => {});
-            result.removed++;
-          } else {
-            result.failed++;
-          }
-        }
-      });
+      return deliver(ctx, subs, payload, { TTL: 3600, urgency: "normal", topic });
+    },
 
-      return result;
+    // Llamada entrante (o llamada perdida, que reemplaza el aviso anterior). Se manda a todos los
+    // aparatos de la persona, con prioridad alta y vigencia corta: un timbre viejo no sirve de nada.
+    async notifyCall(input: {
+      kind: "call" | "missed_call";
+      calleeId: string;
+      callId: string;
+      callerName: string;
+      callType: "voice" | "video";
+    }): Promise<{ sent: number; removed: number; failed: number }> {
+      const ctx = await init();
+      if (!ctx) return { sent: 0, removed: 0, failed: 0 };
+
+      const subs = await prisma.pushSubscription.findMany({
+        where: { userId: input.calleeId },
+        take: MAX_SUBSCRIPTIONS_PER_USER,
+      });
+      if (subs.length === 0) return { sent: 0, removed: 0, failed: 0 };
+
+      const payload = JSON.stringify(buildCallPayload(input.kind, input));
+      return deliver(ctx, subs, payload, {
+        TTL: input.kind === "call" ? 45 : 600,
+        urgency: "high",
+        topic: topicFor(input.callId),
+      });
     },
   };
 }
