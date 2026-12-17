@@ -826,6 +826,7 @@ export default function App() {
         selectedModel={selectedModel}
         onSelectModel={setSelectedModel}
         onOpenLegal={() => setIsLegalTermsOpen(true)}
+        isLoggedIn={Boolean(currentUser)}
       />
 
       <AudioVoiceModal
