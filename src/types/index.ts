@@ -119,6 +119,7 @@ export interface Message {
   isAudio?: boolean;
   audioDuration?: number;
   audioBase64?: string;
+  audioUrl?: string; // nota de voz guardada en el servidor: se pide con la sesión
   aiModel?: string;
   translationAccuracy?: string;
   reactions?: Record<string, string[]>;
