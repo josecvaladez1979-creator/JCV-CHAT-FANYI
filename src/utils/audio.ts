@@ -107,11 +107,20 @@ export class VoiceRecorder {
   private source: MediaStreamAudioSourceNode | null = null;
   private stream: MediaStream | null = null;
   private animationFrameId: number | null = null;
+  private startedAt = 0;
 
   async start(onWaveformData?: (data: number[]) => void): Promise<void> {
     this.audioChunks = [];
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    this.mediaRecorder = new MediaRecorder(this.stream);
+    // 32 kbps basta para la voz y mantiene una nota de 2 minutos en ~480 KB. Cada navegador usa su formato
+    // (webm/ogg en Chrome y Firefox, mp4 en iPhone).
+    const preferred = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(
+      (t) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t)
+    );
+    this.mediaRecorder = new MediaRecorder(this.stream, {
+      ...(preferred ? { mimeType: preferred } : {}),
+      audioBitsPerSecond: 32000,
+    });
 
     this.mediaRecorder.ondataavailable = (event) => {
       if (event.data.size > 0) {
@@ -119,6 +128,7 @@ export class VoiceRecorder {
       }
     };
 
+    this.startedAt = Date.now();
     this.mediaRecorder.start();
 
     if (onWaveformData) {
@@ -144,7 +154,6 @@ export class VoiceRecorder {
 
   stop(): Promise<{ blob: Blob; base64: string; duration: number }> {
     return new Promise((resolve) => {
-      const startTime = Date.now();
       if (this.animationFrameId) {
         cancelAnimationFrame(this.animationFrameId);
       }
@@ -158,11 +167,12 @@ export class VoiceRecorder {
       }
 
       this.mediaRecorder.onstop = async () => {
-        const audioBlob = new Blob(this.audioChunks, { type: 'audio/webm' });
+        const type = (this.mediaRecorder?.mimeType || 'audio/webm').split(';')[0];
+        const audioBlob = new Blob(this.audioChunks, { type });
         const reader = new FileReader();
         reader.onloadend = () => {
           const base64 = (reader.result as string) || '';
-          const duration = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+          const duration = Math.max(1, Math.round((Date.now() - this.startedAt) / 1000));
           // Clean up stream tracks
           this.stream?.getTracks().forEach((track) => track.stop());
           resolve({ blob: audioBlob, base64, duration });
