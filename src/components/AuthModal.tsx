@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { User, SUPPORTED_LANGUAGES, LanguageCode } from '../types';
 import { api } from '../services/api';
-import { SUPPORT_EMAIL } from '../contact';
+import { RecoveryRequest } from './RecoveryRequest';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -47,6 +47,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 }) => {
   const [tab, setTab] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
+  const [showRecovery, setShowRecovery] = useState(false);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [preferredLanguage, setPreferredLanguage] = useState<LanguageCode>('es');
@@ -383,17 +384,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             </div>
 
-            <p className="text-[11px] text-slate-400 -mt-1">
-              ¿Olvidaste tu contraseña?{' '}
-              <a
-                className="text-indigo-300 underline"
-                href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Recuperar mi cuenta')}&body=${encodeURIComponent(
-                  'Hola, no puedo entrar a mi cuenta.\nMi correo de registro es: ' + email + '\n\n(No incluyas tu contraseña.)'
-                )}`}
+            <div className="-mt-1 space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowRecovery((v) => !v)}
+                className="text-[11px] text-indigo-300 underline cursor-pointer"
               >
-                Escribe a soporte
-              </a>
-            </p>
+                {showRecovery ? 'Ocultar recuperación de contraseña' : '¿Olvidaste tu contraseña?'}
+              </button>
+              {showRecovery && (
+                <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    Escribe tu correo y te enviamos un enlace para elegir una contraseña nueva.
+                  </p>
+                  <RecoveryRequest initialEmail={email} />
+                </div>
+              )}
+            </div>
 
             <button
               type="submit"
