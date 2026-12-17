@@ -24,9 +24,10 @@ import {
 } from './utils/notify';
 import { playNotificationSound } from './utils/audio';
 
-// Las llamadas y videollamadas aún no tienen servidor. Mientras sea false no se
-// abre una llamada que nunca conectaría. El código se conserva para cuando existan.
-const CALLS_ENABLED = false;
+// Llamadas y videollamadas persona a persona (WebRTC). El servidor solo pasa las
+// señales para que los dos teléfonos se encuentren y no guarda nada. Para apagarlas
+// todas: false aquí y CALLS_ENABLED = false en server/call-rules.ts.
+const CALLS_ENABLED = true;
 
 // Clave aleatoria fuerte para un canal cifrado (antes: 6 caracteres de Math.random).
 function generatePassphrase(): string {
@@ -66,6 +67,11 @@ export default function App() {
 
   // WebRTC Active Call state
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
+  const activeCallRef = useRef<ActiveCall | null>(null);
+  activeCallRef.current = activeCall;
+  const startingCallRef = useRef(false);
+  const checkingCallRef = useRef(false);
+  const checkPendingCallRef = useRef<() => void>(() => {});
 
   // Claves de los canales cifrados. Viven solo en este dispositivo.
   const [channelPassphrases, setChannelPassphrases] = useState<Record<string, string>>(() => {
@@ -131,6 +137,9 @@ export default function App() {
     const onSwMessage = (event: MessageEvent) => {
       if (event.data?.type === 'open-channel' && typeof event.data.channelId === 'string') {
         setActiveChannelId(event.data.channelId);
+      } else if (event.data?.type === 'check-call') {
+        // Tocaron el aviso de una llamada con la app abierta pero atrás.
+        checkPendingCallRef.current();
       }
     };
     navigator.serviceWorker?.addEventListener('message', onSwMessage);
@@ -381,32 +390,36 @@ export default function App() {
       }
     );
 
+    // Solo el "timbre": entrada, contestada, rechazada y colgada. La conexión de audio y
+    // video la maneja CallModal. El servidor ya garantiza que la señal es para mí.
     const unsubWebRTC = realtimeChat.on('webrtc_signal', (signal: any) => {
-      if (!CALLS_ENABLED || !currentUser || signal.senderId === currentUser.id) {
-        return;
-      }
+      if (!CALLS_ENABLED || !currentUser || signal.senderId === currentUser.id) return;
 
       if (signal.signalType === 'call_request') {
+        if (activeCallRef.current) return; // ya estoy en una llamada
         playNotificationSound('receive');
-        setActiveCall((prev) => {
-          if (prev) return prev;
-          return {
-            channelId: signal.channelId,
-            channelName: channels.find((c) => c.id === signal.channelId)?.name || 'Llamada',
-            callType: signal.callType || 'voice',
-            isCaller: false,
-            status: 'incoming',
-            caller: {
-              id: signal.senderId,
-              name: signal.senderName,
-              avatar: signal.senderAvatar,
-            },
-          };
+        setActiveCall({
+          callId: signal.callId,
+          peerId: signal.senderId,
+          channelName: signal.senderName || 'Llamada',
+          callType: signal.callType === 'video' ? 'video' : 'voice',
+          isCaller: false,
+          status: 'incoming',
+          caller: {
+            id: signal.senderId,
+            name: signal.senderName || 'Alguien',
+            avatar: signal.senderAvatar || '',
+          },
         });
       } else if (signal.signalType === 'call_accepted') {
-        setActiveCall((prev) => (prev ? { ...prev, status: 'connected' } : null));
-      } else if (signal.signalType === 'call_declined' || signal.signalType === 'call_ended') {
-        setActiveCall(null);
+        setActiveCall((prev) => (prev && prev.callId === signal.callId ? { ...prev, status: 'connected' } : prev));
+      } else if (signal.signalType === 'call_declined') {
+        if (activeCallRef.current?.callId === signal.callId) {
+          setActiveCall(null);
+          alert('La otra persona rechazó la llamada.');
+        }
+      } else if (signal.signalType === 'call_ended') {
+        setActiveCall((prev) => (prev && prev.callId === signal.callId ? null : prev));
       }
     });
 
@@ -440,7 +453,7 @@ export default function App() {
     };
   }, [activeChannelId, currentUser, channels, selectedLanguage]);
 
-  // ---------------- Llamadas (apagadas hasta que exista su servidor) ----------------
+  // ---------------- Llamadas ----------------
 
   const handleStartCall = async (type: 'voice' | 'video', targetUser?: User, stream?: MediaStream) => {
     if (!currentUser) {
@@ -453,72 +466,130 @@ export default function App() {
       return;
     }
 
-    if (stream) {
-      setExistingCallStream(stream);
+    if (activeCallRef.current || startingCallRef.current) return;
+
+    // Las llamadas son de una persona con otra. Desde los botones del canal solo se
+    // sabe a quién llamar si hay una sola persona más; si no, se elige en la lista.
+    let target = targetUser;
+    if (!target) {
+      const others = users.filter((u) => u.id !== currentUser.id);
+      if (others.length === 1) target = others[0];
+    }
+    if (!target) {
+      alert('Para llamar, abre el menú ☰ y toca el teléfono o la cámara junto al nombre de la persona.');
+      return;
     }
 
-    const channel = channels.find((c) => c.id === activeChannelId) || channels[0];
-    const callName = targetUser ? targetUser.name : channel?.name || 'Llamada';
-
-    playNotificationSound('send');
-
-    setActiveCall({
-      channelId: channel?.id || '',
-      channelName: callName,
-      callType: type,
-      isCaller: true,
-      status: 'connected',
-      caller: {
-        id: currentUser.id,
-        name: currentUser.name,
-        avatar: currentUser.avatar,
-      },
-      targetUser,
-    });
-
+    startingCallRef.current = true;
     try {
-      await api.sendWebRTCSignal({
-        channelId: channel?.id || '',
-        targetUserId: targetUser?.id,
+      const res = await api.sendWebRTCSignal({
         signalType: 'call_request',
+        targetUserId: target.id,
         callType: type,
-        e2ee: true,
       });
-    } catch (err) {
-      console.error('No se pudo iniciar la llamada:', err);
-      setActiveCall(null);
+
+      if (stream) setExistingCallStream(stream);
+      playNotificationSound('send');
+
+      setActiveCall({
+        callId: res.callId,
+        peerId: target.id,
+        channelName: target.name,
+        callType: type,
+        isCaller: true,
+        status: 'calling',
+        caller: {
+          id: currentUser.id,
+          name: currentUser.name,
+          avatar: currentUser.avatar,
+        },
+        targetUser: target,
+      });
+    } catch (err: any) {
+      alert(err?.message || 'No se pudo iniciar la llamada.');
+    } finally {
+      startingCallRef.current = false;
     }
   };
 
-  const handleAcceptCall = async () => {
-    if (!activeCall || !currentUser) return;
-    setActiveCall((prev) => (prev ? { ...prev, status: 'connected' } : null));
-
-    try {
-      await api.sendWebRTCSignal({
-        channelId: activeCall.channelId,
-        signalType: 'call_accepted',
-        callType: activeCall.callType,
-      });
-    } catch (err) {
-      console.error('No se pudo aceptar la llamada:', err);
-    }
+  // Al contestar solo cambia la pantalla. CallModal prepara micrófono y conexión y,
+  // cuando está listo, le avisa a quien llama (así la oferta no llega antes de tiempo).
+  const handleAcceptCall = () => {
+    setActiveCall((prev) => (prev && prev.status === 'incoming' ? { ...prev, status: 'connected' } : prev));
   };
 
-  const handleEndCall = async () => {
-    if (activeCall && currentUser) {
-      try {
-        await api.sendWebRTCSignal({
-          channelId: activeCall.channelId,
-          signalType: 'call_ended',
-          callType: activeCall.callType,
-        });
-      } catch (err) {
-        // la llamada se cierra de todos modos
-      }
-    }
+  const handleEndCall = () => {
+    const call = activeCallRef.current;
     setActiveCall(null);
+    if (!call) return;
+    api
+      .sendWebRTCSignal({
+        callId: call.callId,
+        signalType: call.status === 'incoming' ? 'call_declined' : 'call_ended',
+      })
+      .catch(() => {
+        // la llamada se cierra de todos modos
+      });
   };
+
+  // Si te llamaron con la app cerrada, al abrirla (o volver a ella) se pregunta al servidor
+  // si todavía hay una llamada sonando y se muestra la pantalla para contestar.
+  const checkPendingCall = async () => {
+    if (!CALLS_ENABLED || !currentUser || activeCallRef.current || checkingCallRef.current) return;
+    checkingCallRef.current = true;
+    try {
+      const { call } = await api.getPendingCall();
+      if (call && !activeCallRef.current) {
+        playNotificationSound('receive');
+        setActiveCall({
+          callId: call.callId,
+          peerId: call.senderId,
+          channelName: call.senderName || 'Llamada',
+          callType: call.callType === 'video' ? 'video' : 'voice',
+          isCaller: false,
+          status: 'incoming',
+          caller: { id: call.senderId, name: call.senderName || 'Alguien', avatar: call.senderAvatar || '' },
+        });
+      }
+    } catch {
+      // sin conexión: no pasa nada, se vuelve a revisar al regresar a la app
+    } finally {
+      checkingCallRef.current = false;
+    }
+  };
+  checkPendingCallRef.current = checkPendingCall;
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    checkPendingCallRef.current();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkPendingCallRef.current();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [currentUser?.id]);
+
+  // Nadie contesta: a los 45 s se cuelga; una llamada entrante sin atender se descarta a los 60 s.
+  const handleEndCallRef = useRef(handleEndCall);
+  handleEndCallRef.current = handleEndCall;
+  useEffect(() => {
+    if (!activeCall) return;
+    if (activeCall.status === 'calling') {
+      const id = window.setTimeout(() => {
+        alert('No contestó.');
+        handleEndCallRef.current();
+      }, 45_000);
+      return () => window.clearTimeout(id);
+    }
+    if (activeCall.status === 'incoming') {
+      const id = window.setTimeout(() => handleEndCallRef.current(), 60_000);
+      return () => window.clearTimeout(id);
+    }
+  }, [activeCall?.callId, activeCall?.status]);
 
   // Manejadores globales para jcv-world.js
   useEffect(() => {
