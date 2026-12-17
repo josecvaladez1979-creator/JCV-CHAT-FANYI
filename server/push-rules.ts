@@ -79,6 +79,38 @@ export function buildPushPayload(
   return { title, body, tag: input.channelId, channelId: input.channelId };
 }
 
+export type CallPushPayload = {
+  kind: "call" | "missed_call";
+  title: string;
+  body: string;
+  tag: string;
+  callId: string;
+  callType: "voice" | "video";
+};
+
+// Aviso de llamada entrante, o de llamada perdida (que reemplaza al anterior porque lleva la misma etiqueta).
+export function buildCallPayload(
+  kind: "call" | "missed_call",
+  input: { callerName: string; callId: string; callType: "voice" | "video" }
+): CallPushPayload {
+  const name = Array.from((input.callerName ?? "").trim()).slice(0, 60).join("") || "Alguien";
+  const safeId = (input.callId ?? "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
+
+  return {
+    kind,
+    title:
+      kind === "call"
+        ? input.callType === "video"
+          ? `📹 Videollamada de ${name}`
+          : `📞 Llamada de ${name}`
+        : "Llamada perdida",
+    body: kind === "call" ? "Toca para contestar" : `${name} te llamó`,
+    tag: `call-${safeId}`,
+    callId: safeId,
+    callType: input.callType === "video" ? "video" : "voice",
+  };
+}
+
 // El "topic" del servicio de avisos reemplaza el aviso pendiente del mismo canal.
 // Debe tener máximo 32 caracteres seguros.
 export function topicFor(channelId: string): string {
