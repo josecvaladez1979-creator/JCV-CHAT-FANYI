@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Volume2,
   VolumeX,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Message, User, LanguageCode, SUPPORTED_LANGUAGES } from '../types';
 import { speakText } from '../utils/audio';
+import { api } from '../services/api';
 
 interface MessageItemProps {
   message: Message;
@@ -92,18 +93,53 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     }
   };
 
-  const handlePlayAudioNote = () => {
-    if (!message.audioBase64) return;
+  // Nota de voz: si está en el servidor se baja una vez con la sesión; luego se reproduce y se pausa.
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioSrcRef = useRef<string | null>(null);
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+
+  useEffect(
+    () => () => {
+      audioRef.current?.pause();
+      if (message.audioUrl && audioSrcRef.current) URL.revokeObjectURL(audioSrcRef.current);
+    },
+    []
+  );
+
+  const handlePlayAudioNote = async () => {
     if (isPlayingAudio) {
+      audioRef.current?.pause();
       setIsPlayingAudio(false);
       return;
     }
 
-    const audio = new Audio(message.audioBase64);
-    setIsPlayingAudio(true);
-    audio.play();
-    audio.onended = () => setIsPlayingAudio(false);
-    audio.onerror = () => setIsPlayingAudio(false);
+    try {
+      if (!audioSrcRef.current) {
+        if (message.audioUrl) {
+          setIsLoadingAudio(true);
+          audioSrcRef.current = await api.getAudioObjectUrl(message.id);
+        } else if (message.audioBase64) {
+          audioSrcRef.current = message.audioBase64;
+        } else {
+          return;
+        }
+      }
+
+      if (!audioRef.current) {
+        const audio = new Audio(audioSrcRef.current);
+        audio.onended = () => setIsPlayingAudio(false);
+        audio.onerror = () => setIsPlayingAudio(false);
+        audioRef.current = audio;
+      }
+
+      await audioRef.current.play();
+      setIsPlayingAudio(true);
+    } catch (err: any) {
+      setIsPlayingAudio(false);
+      alert(err?.message || 'No se pudo reproducir la nota de voz.');
+    } finally {
+      setIsLoadingAudio(false);
+    }
   };
 
   const emojis = ['👍', '❤️', '👏', '🔥', '💡', '🚀'];
@@ -189,7 +225,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors"
                 title="Reproducir nota de voz"
               >
-                {isPlayingAudio ? (
+                {isLoadingAudio ? (
+                  <span className="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+                ) : isPlayingAudio ? (
                   <Pause className="w-4 h-4 text-white" />
                 ) : (
                   <Play className="w-4 h-4 text-white fill-white ml-0.5" />
@@ -217,7 +255,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
               {message.audioDuration && (
                 <span className="text-[11px] font-mono opacity-80">
-                  0:{message.audioDuration.toString().padStart(2, '0')}
+                  {Math.floor(message.audioDuration / 60)}:{Math.floor(message.audioDuration % 60).toString().padStart(2, '0')}
                 </span>
               )}
             </div>
