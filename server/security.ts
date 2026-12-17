@@ -121,6 +121,28 @@ export function clearRefreshCookie(res: Response): void {
   res.clearCookie(REFRESH_COOKIE, cookieBase);
 }
 
+// -------------------- Cuentas eliminadas --------------------
+// El token de acceso dura 15 minutos y no consulta la base de datos. Al eliminar una cuenta se anota su id
+// aquí (en memoria, el tiempo que podría seguir vivo un token) para que deje de servir de inmediato.
+
+const deletedUsers = new Map<string, number>();
+
+export function markUserDeleted(userId: string): void {
+  const now = Date.now();
+  for (const [id, until] of deletedUsers) if (until < now) deletedUsers.delete(id);
+  deletedUsers.set(userId, now + (ACCESS_TTL_SECONDS + 60) * 1000);
+}
+
+export function isUserDeleted(userId: string): boolean {
+  const until = deletedUsers.get(userId);
+  if (until === undefined) return false;
+  if (until < Date.now()) {
+    deletedUsers.delete(userId);
+    return false;
+  }
+  return true;
+}
+
 // -------------------- Middlewares --------------------
 
 export function requireAuth(
@@ -146,6 +168,11 @@ export function requireAuth(
 
     if (payload.tokenType !== "access" || typeof payload.sub !== "string") {
       res.status(401).json({ error: "Token de acceso inválido." });
+      return;
+    }
+
+    if (isUserDeleted(payload.sub)) {
+      res.status(401).json({ error: "Esta cuenta ya no existe." });
       return;
     }
 

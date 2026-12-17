@@ -1,8 +1,11 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "./db";
+import { recoveryEmail } from "./mail-templates";
+import type { MailMessage, MailResult } from "./mailer";
 import {
   RESET_TOKEN_TTL_MS,
   buildResetLink,
+  canIssueRecovery,
   generateResetToken,
   hashResetToken,
   isWellFormedToken,
@@ -101,4 +104,60 @@ export async function resetPasswordWithToken(
 
     return "ok" as const;
   });
+}
+
+export type SelfRecoveryOutcome = "sent" | "skipped" | "failed";
+
+// La pide la propia persona desde la app. El enlace SOLO viaja por correo al dueño de la cuenta
+// y la dirección base sale de APP_URL (nunca de lo que mande el navegador).
+export async function requestRecoveryByEmail(params: {
+  email: string;
+  baseUrl: string;
+  send: (msg: MailMessage) => Promise<MailResult>;
+  now?: Date;
+}): Promise<SelfRecoveryOutcome> {
+  const now = params.now ?? new Date();
+
+  const user = await prisma.user.findUnique({
+    where: { email: params.email },
+    select: { id: true, name: true, email: true },
+  });
+  if (!user) return "skipped";
+
+  const recent = await prisma.passwordReset.findMany({
+    where: { userId: user.id, createdAt: { gt: new Date(now.getTime() - 60 * 60 * 1000) } },
+    select: { createdAt: true },
+  });
+  if (!canIssueRecovery(recent.map((r) => r.createdAt), now)) return "skipped";
+
+  // Solo un enlace vigente por cuenta.
+  await prisma.passwordReset.updateMany({
+    where: { userId: user.id, usedAt: null },
+    data: { usedAt: now },
+  });
+
+  const token = generateResetToken();
+  const tokenHash = hashResetToken(token);
+  await prisma.passwordReset.create({
+    data: {
+      userId: user.id,
+      tokenHash,
+      expiresAt: new Date(now.getTime() + RESET_TOKEN_TTL_MS),
+      createdById: null,
+    },
+  });
+
+  const mail = recoveryEmail({
+    name: user.name,
+    link: buildResetLink(params.baseUrl, token),
+    minutes: Math.round(RESET_TOKEN_TTL_MS / 60000),
+  });
+  const result = await params.send({ to: user.email, ...mail });
+
+  if (!result.ok) {
+    // Si el correo no salió, el enlace no debe quedar vivo.
+    await prisma.passwordReset.updateMany({ where: { tokenHash }, data: { usedAt: now } });
+    return "failed";
+  }
+  return "sent";
 }

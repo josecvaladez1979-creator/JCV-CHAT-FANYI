@@ -2,8 +2,8 @@ import crypto from "node:crypto";
 
 // ========================================================
 // RECUPERACIÓN DE CUENTA — reglas puras (sin base de datos)
-// El enlace lo genera el administrador y se lo entrega al usuario por su correo
-// registrado. Sirve UNA vez y vence en 1 hora. En la base solo se guarda el
+// El enlace lo genera el administrador, o la propia persona desde la app (se envía
+// solo al correo registrado: nunca se muestra en pantalla). Sirve UNA vez y vence en 1 hora. En la base solo se guarda el
 // resumen (hash) del enlace: si alguien viera la base, no podría usarlo.
 // ========================================================
 
@@ -51,4 +51,27 @@ export function validateNewPassword(
     return { ok: false, error: `La contraseña es demasiado larga (máximo ${MAX_PASSWORD_BYTES} bytes).` };
   }
   return { ok: true, value };
+}
+
+// -------------------- Recuperación automática por correo --------------------
+
+export const RECOVERY_COOLDOWN_MS = 2 * 60 * 1000; // entre un correo y el siguiente
+export const RECOVERY_MAX_PER_HOUR = 3; // para que nadie llene el buzón de otra persona
+
+// Siempre se contesta lo mismo, exista o no la cuenta: así nadie puede averiguar quién está registrado.
+export const RECOVERY_RESPONSE_MESSAGE =
+  "Si ese correo está registrado, te enviamos un enlace para cambiar tu contraseña. Revisa también la carpeta de spam. El enlace vence en 1 hora.";
+
+export function canIssueRecovery(createdAts: Date[], now: Date): boolean {
+  const hourAgo = now.getTime() - 60 * 60 * 1000;
+  const lastHour = createdAts.filter((d) => d.getTime() > hourAgo);
+  if (lastHour.length >= RECOVERY_MAX_PER_HOUR) return false;
+  return !lastHour.some((d) => now.getTime() - d.getTime() < RECOVERY_COOLDOWN_MS);
+}
+
+export function normalizeEmailInput(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const email = value.trim().toLowerCase();
+  if (email.length < 6 || email.length > 254) return null;
+  return /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(email) ? email : null;
 }
