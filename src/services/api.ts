@@ -566,13 +566,60 @@ export const api = {
     return data.certificate;
   },
 
+  // Señales de llamada. Al pedir una llamada el servidor devuelve { callId };
+  // las demás señales contestan 204 (sin cuerpo).
   async sendWebRTCSignal(signalData: any) {
-    const res = await request('/api/webrtc/signal', {
+    const res = await request('/api/chat/webrtc/signal', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(signalData),
     });
 
+    if (res.status === 204) return {};
     return jsonOrThrow(res, 'No se pudo enviar la señal de llamada');
+  },
+
+  // Recuperación de contraseña: el enlace llega por correo (nunca se muestra aquí).
+  async requestPasswordRecovery(email: string) {
+    const res = await request('/api/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    return jsonOrThrow(res, 'No se pudo enviar el correo de recuperación');
+  },
+
+  // Eliminar la cuenta y todos sus datos (pide la contraseña y la palabra ELIMINAR).
+  async deleteAccount(password: string, confirm: string) {
+    const res = await request('/api/account/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password, confirm }),
+    });
+    const data = await jsonOrThrow(res, 'No se pudo eliminar la cuenta');
+    setToken(null);
+    return data;
+  },
+
+  // Llamada que está sonando (para quien abre la app después de tocar el aviso).
+  async getPendingCall() {
+    const res = await request('/api/chat/calls/pending');
+    return jsonOrThrow(res, 'No se pudo revisar si hay una llamada');
+  },
+
+  // Nota de voz: se baja con la sesión (el bucket es privado) y se devuelve una dirección local para reproducirla.
+  async getAudioObjectUrl(messageId: string): Promise<string> {
+    const res = await request(`/api/chat/audio/${encodeURIComponent(messageId)}`);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'No se pudo cargar la nota de voz.');
+    }
+    return URL.createObjectURL(await res.blob());
+  },
+
+  // Servidores para conectar la llamada (STUN y, si está configurado, TURN de Cloudflare).
+  async getIceServers() {
+    const res = await request('/api/chat/ice-servers');
+    return jsonOrThrow(res, 'No se pudieron pedir los servidores de llamada');
   },
 };
