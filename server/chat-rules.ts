@@ -1,3 +1,4 @@
+import { keyFromStored } from "./audio-rules";
 // ========================================================
 // REGLAS PURAS DEL CHAT (sin base de datos ni red)
 // ========================================================
@@ -7,15 +8,15 @@ export const LANGUAGE_CODES = [
   "es", "en", "zh", "ja", "fr", "de", "pt", "it", "ru", "ko", "ar", "pl",
 ] as const;
 
-// Las notas de voz aún no tienen cobro ni traducción de audio. Apagadas para que
-// nadie pueda llenar la base de datos con audios sin costo.
-export const AUDIO_MESSAGES_ENABLED = false;
+// Notas de voz: se guardan en Cloudflare R2 (privado) y se borran solas a los 4 días.
+// Todavía no se transcriben ni se traducen. Interruptor general: false las apaga.
+export const AUDIO_MESSAGES_ENABLED = true;
 
 export const MAX_TEXT_CHARS = 4000;
 export const MAX_CHANNEL_NAME = 60;
 export const MAX_CHANNEL_DESCRIPTION = 200;
 export const MAX_AUDIO_BASE64_CHARS = 1_500_000;
-export const MAX_AUDIO_SECONDS = 300;
+export const MAX_AUDIO_SECONDS = 120;
 export const MAX_CIPHER_CHARS = 12_000;
 
 export const LANGUAGE_NAMES: Record<string, string> = {
@@ -130,7 +131,7 @@ export function parseMessageInput(body: any, channelIsE2EE: boolean): Result<Mes
     if (typeof audio !== "string" || audio.length === 0 || audio.length > MAX_AUDIO_BASE64_CHARS) {
       return { ok: false, error: "El audio no es válido o es demasiado grande." };
     }
-    if (!/^(data:audio\/[a-z0-9.+-]+;base64,)?[A-Za-z0-9+/=]+$/i.test(audio)) {
+    if (!/^(data:audio\/[a-z0-9.+-]+(;[a-z0-9=.+-]+)*;base64,)?[A-Za-z0-9+/=]+$/i.test(audio)) {
       return { ok: false, error: "El audio no tiene un formato válido." };
     }
     const duration = Number(body?.audioDuration);
@@ -235,7 +236,9 @@ export function serializeMessage(
     encryptedPayload: row.isE2EE ? (row.encryptedPayload ?? undefined) : undefined,
     isAudio: row.isAudio || undefined,
     audioDuration: row.audioDuration ?? undefined,
-    audioBase64: row.audioBase64 ?? undefined,
+    // Si el audio está en R2 NUNCA se manda su clave: solo la dirección protegida para pedirlo.
+    audioUrl: keyFromStored(row.audioBase64) ? `/api/chat/audio/${row.id}` : undefined,
+    audioBase64: keyFromStored(row.audioBase64) ? undefined : (row.audioBase64 ?? undefined),
     reactions,
   };
       }
