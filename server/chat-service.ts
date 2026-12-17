@@ -293,6 +293,43 @@ export async function listPeers(userId: string) {
   }));
 }
 
+// -------------------- Notas de voz --------------------
+
+export async function countRecentAudio(userId: string, since: Date): Promise<number> {
+  return prisma.message.count({ where: { senderId: userId, isAudio: true, createdAt: { gte: since } } });
+}
+
+export async function getAudioMessage(messageId: unknown) {
+  if (typeof messageId !== "string" || messageId.length === 0 || messageId.length > 100) return null;
+  return prisma.message.findFirst({
+    where: { id: messageId, isAudio: true },
+    select: { id: true, channelId: true, audioBase64: true },
+  });
+}
+
+// Solo se puede llamar a quien comparte contigo algún canal que tú puedes ver
+// (público, o privado del que ambos son miembros). Devuelve nombre y foto, o null.
+export async function findCallablePeer(userId: string, targetId: string) {
+  return prisma.user.findFirst({
+    where: {
+      id: targetId,
+      channelMemberships: {
+        some: {
+          channel: { OR: [{ isPrivate: false }, { members: { some: { userId } } }] },
+        },
+      },
+    },
+    select: { id: true, name: true, avatar: true },
+  });
+}
+
+export async function getCallCard(userId: string) {
+  return prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, name: true, avatar: true },
+  });
+}
+
 const nameCache = new Map<string, { name: string; expires: number }>();
 
 export async function getUserName(userId: string): Promise<string | null> {
