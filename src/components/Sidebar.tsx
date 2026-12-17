@@ -212,7 +212,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         type="button"
                         onClick={() => onCallUser(u, 'voice')}
                         className="p-1 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-slate-700/60 transition-colors"
-                        title="Llamada de voz (próximamente)"
+                        title="Llamada de voz"
                         aria-label={`Llamar a ${u.name}`}
                       >
                         <Phone className="w-3.5 h-3.5" />
@@ -221,7 +221,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         type="button"
                         onClick={() => onCallUser(u, 'video')}
                         className="p-1 rounded-lg text-slate-400 hover:text-indigo-400 hover:bg-slate-700/60 transition-colors"
-                        title="Videollamada (próximamente)"
+                        title="Videollamada"
                         aria-label={`Videollamada con ${u.name}`}
                       >
                         <Video className="w-3.5 h-3.5" />
