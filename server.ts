@@ -21,6 +21,7 @@ import { adminUsersRouter } from "./server/routes/admin-users";
 import { profileRouter } from "./server/routes/profile";
 import { recoveryRouter } from "./server/routes/recovery";
 import { startRetentionJob } from "./server/message-retention";
+import { startAudioRetentionJob } from "./server/audio-retention";
 import { chatRouter } from "./server/routes/chat";
 import { catalogRouter } from "./server/routes/store";
 import { paymentsRouter, stripeWebhookHandler } from "./server/routes/payments";
@@ -46,6 +47,14 @@ if (IS_PRODUCTION) {
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" },
+    // Igual que la política por defecto, y además permite reproducir las notas de voz: la app las
+    // baja con la sesión y las reproduce desde una dirección local (blob:) creada por ella misma.
+    contentSecurityPolicy: {
+      directives: {
+        ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+        "media-src": ["'self'", "blob:"],
+      },
+    },
   })
 );
 
@@ -192,6 +201,7 @@ async function startServer(): Promise<void> {
 
   const stopChatTimers = startChatTimers();
   const stopRetention = startRetentionJob();
+  const stopAudioRetention = startAudioRetentionJob();
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`JCV CHAT FĀNYÌ escuchando en el puerto ${PORT}`);
@@ -202,6 +212,7 @@ async function startServer(): Promise<void> {
     console.log(`${signal} recibido. Cerrando servidor...`);
     stopChatTimers();
     stopRetention();
+    stopAudioRetention();
     hub.closeAll(); // las conexiones de tiempo real impedirían cerrar el servidor
     server.close(() => {
       prisma.$disconnect().finally(() => process.exit(0));
