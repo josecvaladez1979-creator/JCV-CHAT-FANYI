@@ -43,6 +43,7 @@ import {
   storedValue,
 } from "../audio-rules";
 import { deleteAudio, getAudio, isAudioStorageConfigured, putAudio } from "../audio-storage";
+import { runVoiceTranslationJob } from "../voice-translation";
 import { getIceServers } from "../ice-servers";
 import { asyncHandler } from "../http";
 import { requireAuth } from "../security";
@@ -309,8 +310,9 @@ chatRouter.post(
       });
 
     // La traducción corre aparte: el mensaje ya se entregó.
-    if (!parsed.value.isE2EE && !parsed.value.isAudio) {
-      runTranslationJob(id).catch((error) =>
+    if (!parsed.value.isE2EE) {
+      const job = parsed.value.isAudio ? runVoiceTranslationJob(id) : runTranslationJob(id);
+      job.catch((error) =>
         console.error("[chat] Error en la traducción:", error instanceof Error ? error.message : error)
       );
     }
