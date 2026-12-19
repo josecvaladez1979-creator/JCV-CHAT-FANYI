@@ -355,11 +355,16 @@ export default function App() {
 
     const unsubMsgTrans = realtimeChat.on(
       'message_translated',
-      (data: { messageId: string; translations: Record<string, string> }) => {
+      (data: { messageId: string; translations: Record<string, string>; originalText?: string }) => {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === data.messageId
-              ? { ...m, translations: { ...(m.translations || {}), ...data.translations } }
+              ? {
+                  ...m,
+                  // En una nota de voz, originalText es su transcripción.
+                  ...(data.originalText ? { originalText: data.originalText } : {}),
+                  translations: { ...(m.translations || {}), ...data.translations },
+                }
               : m
           )
         );
