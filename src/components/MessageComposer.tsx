@@ -12,6 +12,7 @@ import {
 import { LanguageCode, SUPPORTED_LANGUAGES } from '../types';
 import { VoiceRecorder, playNotificationSound } from '../utils/audio';
 import { t } from '../jcv-world.js';
+import { api } from '../services/api';
 
 // Notas de voz: se guardan en el servidor (privadas) y se borran solas a los 4 días.
 // Duran como máximo 2 minutos. Todavía no se transcriben ni se traducen.
@@ -99,6 +100,22 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
   // En canales o mensajes cifrados no hay notas de voz todavía (el audio no iría cifrado).
   const voiceBlockedByE2EE = isChannelE2EE || e2eeEnabled;
   const stopRef = useRef<() => void>(() => {});
+
+  // Tarifa vigente de la nota de voz traducida (centavos por minuto), para avisar antes de enviarla.
+  const [audioCentsPerMin, setAudioCentsPerMin] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getPricing()
+      .then((p: any) => {
+        const v = p?.tariffs?.audioTranslatedCentsPerMin;
+        if (!cancelled && typeof v === 'number') setAudioCentsPerMin(v);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const startRecording = async () => {
     if (!VOICE_NOTES_ENABLED || voiceBlockedByE2EE) return;
@@ -218,7 +235,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
       </div>
 
       {isRecording ? (
-        <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-rose-950/40 border border-rose-800/60 shadow-lg animate-pulse">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 p-2.5 rounded-2xl bg-rose-950/40 border border-rose-800/60 shadow-lg animate-pulse">
           <div className="flex items-center gap-2 text-rose-400 font-mono text-xs shrink-0">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
             <span>
@@ -253,6 +270,17 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
               <span>Enviar audio</span>
             </button>
           </div>
+
+          <p className="basis-full text-[10px] leading-snug text-rose-200/70">
+            Si en el canal hay otros idiomas, la nota se transcribe y se traduce con tu saldo
+            {audioCentsPerMin !== null && (
+              <>
+                {' '}
+                (≈ {(audioCentsPerMin / 100).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })} por minuto)
+              </>
+            )}
+            . Si todos hablan tu idioma es gratis. Se borra sola a los 4 días.
+          </p>
         </div>
       ) : (
         <div className="relative flex items-end gap-2 bg-slate-800/90 border border-slate-700/80 rounded-2xl p-2 focus-within:border-indigo-500/80 focus-within:ring-1 focus-within:ring-indigo-500/30 transition-all shadow-inner">

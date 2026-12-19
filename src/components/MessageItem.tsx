@@ -61,7 +61,17 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const translations = message.translations;
   const translatedText = (translations && translations[viewerLanguage]) ? translations[viewerLanguage] : null;
 
-  const activeText = showOriginal
+  // Nota de voz: el "texto original" es la transcripción automática (mientras no exista, el aviso
+  // "[Nota de voz…]" no se muestra). Quien habla el mismo idioma ve la transcripción; los demás, la traducción.
+  const transcript =
+    message.isAudio && message.originalText && message.originalText !== message.text ? message.originalText : null;
+  const isVoiceNote = Boolean(message.isAudio) && !message.isE2EE;
+
+  const activeText = isVoiceNote
+    ? showOriginal
+      ? (transcript ?? '')
+      : (translatedText || (message.senderLanguage === viewerLanguage ? (transcript ?? '') : ''))
+    : showOriginal
     ? (message.originalText || displayText)
     : (translatedText || displayText);
 
@@ -262,9 +272,12 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           )}
 
           {/* Main Text Content */}
-          <div className="leading-relaxed whitespace-pre-wrap break-words">
-            {activeText}
-          </div>
+          {activeText && (
+            <div className="leading-relaxed whitespace-pre-wrap break-words">{activeText}</div>
+          )}
+          {isVoiceNote && activeText && (
+            <p className="mt-1 text-[10px] opacity-60">Transcripción automática con IA; puede tener errores.</p>
+          )}
 
           {/* Translated / Original toggle & TTS controls */}
           <div className="mt-2.5 pt-2 border-t border-white/10 flex items-center justify-between text-xs gap-3">
@@ -287,7 +300,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              {/* Text-to-Speech button */}
+              {/* Text-to-Speech button (en una nota de voz sin texto no hay nada que leer) */}
+              {(!isVoiceNote || activeText) && (
               <button
                 onClick={handleTTS}
                 className={`p-1 rounded-md transition-colors ${
@@ -301,6 +315,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               >
                 {isSpeakingTTS ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </button>
+              )}
 
               {/* Emoji reaction button */}
               <button
