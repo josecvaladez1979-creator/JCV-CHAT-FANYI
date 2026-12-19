@@ -24,7 +24,7 @@ export const DEFAULT_CHANNEL_NAME = "general-fānyì";
 export const MAX_CHANNELS_PER_USER = 20;
 export const MAX_REACTIONS_PER_USER_PER_MESSAGE = 10;
 
-const channelSelect = {
+export const channelSelect = {
   id: true,
   name: true,
   description: true,

@@ -48,3 +48,25 @@ export function textCostCents(chars: number, centsPer1kChars: number): number {
   const numerator = chars * centsPer1kChars;
   return Math.max(1, Math.floor((numerator + 999) / 1000));
 }
+
+// -------------------- Audio --------------------
+// La duración que manda el navegador no se acepta a ciegas: ningún audio de voz razonable pesa más de
+// 128 kbps, así que un archivo grande que "dura 1 segundo" se cobra por lo que realmente puede durar.
+export const MAX_BILLABLE_AUDIO_SECONDS = 120;
+
+export function effectiveAudioSeconds(claimedSeconds: unknown, byteLength: number): number {
+  const claimed = typeof claimedSeconds === "number" && Number.isFinite(claimedSeconds) ? Math.round(claimedSeconds) : 0;
+  const floor = Number.isFinite(byteLength) && byteLength > 0 ? Math.ceil((byteLength * 8) / 128_000) : 0;
+  return Math.min(MAX_BILLABLE_AUDIO_SECONDS, Math.max(1, claimed, floor));
+}
+
+// Costo proporcional por segundo, en centavos enteros. Mínimo 1 centavo.
+export function audioCostCents(seconds: number, centsPerMin: number): number {
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) {
+    throw new RangeError("Los segundos deben ser un entero positivo.");
+  }
+  if (!Number.isSafeInteger(centsPerMin) || centsPerMin <= 0) {
+    throw new RangeError("La tarifa debe ser un entero positivo en centavos.");
+  }
+  return Math.max(1, Math.floor((seconds * centsPerMin + 59) / 60));
+}

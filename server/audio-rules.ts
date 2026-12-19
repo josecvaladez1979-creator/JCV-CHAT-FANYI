@@ -5,6 +5,9 @@
 // `audioBase64` con el prefijo "r2:" (así no hace falta cambiar el esquema).
 // ========================================================
 
+// Transcripción y traducción de las notas de voz (con saldo de quien la envía). false = apagadas.
+export const AUDIO_TRANSLATION_ENABLED = true;
+
 export const AUDIO_RETENTION_DAYS = 4;
 export const AUDIO_KEY_PREFIX = "voice/";
 export const STORED_PREFIX = "r2:";
