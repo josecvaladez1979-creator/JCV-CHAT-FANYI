@@ -23,6 +23,7 @@ import { recoveryRouter } from "./server/routes/recovery";
 import { accountRouter } from "./server/routes/account";
 import { startRetentionJob } from "./server/message-retention";
 import { startAudioRetentionJob } from "./server/audio-retention";
+import { startCallBilling } from "./server/call-billing-runtime";
 import { chatRouter } from "./server/routes/chat";
 import { catalogRouter } from "./server/routes/store";
 import { paymentsRouter, stripeWebhookHandler } from "./server/routes/payments";
@@ -204,6 +205,7 @@ async function startServer(): Promise<void> {
   const stopChatTimers = startChatTimers();
   const stopRetention = startRetentionJob();
   const stopAudioRetention = startAudioRetentionJob();
+  const stopCallBilling = startCallBilling();
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`JCV CHAT FĀNYÌ escuchando en el puerto ${PORT}`);
@@ -215,6 +217,7 @@ async function startServer(): Promise<void> {
     stopChatTimers();
     stopRetention();
     stopAudioRetention();
+    stopCallBilling();
     hub.closeAll(); // las conexiones de tiempo real impedirían cerrar el servidor
     server.close(() => {
       prisma.$disconnect().finally(() => process.exit(0));
