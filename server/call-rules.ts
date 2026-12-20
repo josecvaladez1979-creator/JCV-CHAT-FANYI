@@ -120,6 +120,12 @@ export type CallRecord = {
   type: CallType;
   state: CallState;
   createdAt: number;
+  // Cobro por minuto (lo maneja call-billing.ts; paga quien llama).
+  acceptedAt: number | null;
+  billedMinutes: number;
+  firstChargeTxId: string | null;
+  busy: boolean; // hay un cobro en curso: evita cobrar dos veces el mismo minuto
+  offlineSince: number | null;
 };
 
 export type CreateResult =
@@ -139,7 +145,8 @@ export class CallRegistry {
 
   private expired(call: CallRecord, t: number): boolean {
     const age = t - call.createdAt;
-    return call.state === "ringing" ? age > RING_TTL_MS : age > MAX_CALL_MS;
+    // Una llamada contestada la cierra el cobro (y avisa a los dos) en MAX_CALL_MS; esto es solo el respaldo.
+    return call.state === "ringing" ? age > RING_TTL_MS : age > MAX_CALL_MS + 60_000;
   }
 
   private drop(call: CallRecord): void {
@@ -163,6 +170,15 @@ export class CallRegistry {
 
   size(): number {
     return this.calls.size;
+  }
+
+  get(callId: string): CallRecord | undefined {
+    return this.calls.get(callId);
+  }
+
+  // Llamadas contestadas y en curso (el cobro las revisa cada pocos segundos).
+  accepted(): CallRecord[] {
+    return [...this.calls.values()].filter((c) => c.state === "accepted" && c.acceptedAt !== null);
   }
 
   // La llamada que está sonando para esta persona (si abre la app después de recibir el aviso).
@@ -203,6 +219,11 @@ export class CallRegistry {
       type,
       state: "ringing",
       createdAt: t,
+      acceptedAt: null,
+      billedMinutes: 0,
+      firstChargeTxId: null,
+      busy: false,
+      offlineSince: null,
     };
     this.calls.set(call.id, call);
     this.byUser.set(callerId, call.id);
@@ -230,6 +251,7 @@ export class CallRegistry {
         if (!isCallee) return { ok: false, error: "forbidden" };
         if (call.state !== "ringing") return { ok: false, error: "bad_state" };
         call.state = "accepted";
+        call.acceptedAt = this.now();
         return { ok: true, call, to };
 
       case "call_declined":
