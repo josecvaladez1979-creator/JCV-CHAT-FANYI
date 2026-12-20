@@ -44,6 +44,8 @@ import {
 } from "../audio-rules";
 import { deleteAudio, getAudio, isAudioStorageConfigured, putAudio } from "../audio-storage";
 import { runVoiceTranslationJob } from "../voice-translation";
+import { callBiller } from "../call-billing-runtime";
+import { formatMXN } from "../call-billing";
 import { getIceServers } from "../ice-servers";
 import { asyncHandler } from "../http";
 import { requireAuth } from "../security";
@@ -439,6 +441,17 @@ chatRouter.post(
         res.status(404).json({ error: "No encontramos a esa persona." });
         return;
       }
+      // Paga quien llama: debe tener saldo para al menos el primer minuto (antes de hacer sonar a nadie).
+      const pre = await callBiller.canStart(me, input.callType!);
+      if (pre.ok === false) {
+        const rate = formatMXN(pre.rateCentsPerMin);
+        res.status(402).json({
+          error: `Necesitas al menos ${rate} de saldo para llamar (tarifa: ${rate} por minuto iniciado). Recarga desde el botón de la tarjeta.`,
+          rateCentsPerMin: pre.rateCentsPerMin,
+        });
+        return;
+      }
+
       const created = calls.create(me, targetId, input.callType!);
       if (created.ok === false) {
         const [status, error] = CALL_ERRORS[created.error];
@@ -482,7 +495,7 @@ chatRouter.post(
         return;
       }
 
-      res.status(201).json({ callId: created.call.id });
+      res.status(201).json({ callId: created.call.id, rateCentsPerMin: pre.rateCentsPerMin });
       return;
     }
 
@@ -491,6 +504,26 @@ chatRouter.post(
       const status = auth.error === "not_found" ? 404 : auth.error === "forbidden" ? 403 : 409;
       res.status(status).json({ error: "La llamada ya terminó o no existe." });
       return;
+    }
+
+    // Al contestar se cobra el primer minuto a quien llamó. Si no se puede, la llamada no empieza.
+    if (input.signalType === "call_accepted") {
+      const billed = await callBiller.onAccepted(auth.call);
+      if (billed.ok === false) {
+        calls.discard(auth.call.id);
+        hub.broadcast(
+          "webrtc_signal",
+          { signalType: "call_ended", callId: auth.call.id, senderId: "system", reason: billed.reason },
+          new Set([auth.call.callerId])
+        );
+        res.status(409).json({ error: "La llamada no pudo iniciar." });
+        return;
+      }
+    }
+
+    // Si colgaron a los pocos segundos, se devuelve el primer minuto.
+    if (input.signalType === "call_ended") {
+      callBiller.settle(auth.call).catch(() => {});
     }
 
     // Quien llamó colgó antes de que contestaran: el aviso de llamada se reemplaza por "Llamada perdida".
