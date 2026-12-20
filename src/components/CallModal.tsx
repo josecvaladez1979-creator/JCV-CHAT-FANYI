@@ -34,7 +34,12 @@ export interface ActiveCall {
     avatar: string;
   };
   targetUser?: User;
+  // Cobro (solo lo ve quien llama): tarifa por minuto y estado del saldo tras el último descuento.
+  rateCentsPerMin?: number;
+  billing?: { minute: number; balanceCents: number; canCoverNext: boolean };
 }
+
+const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 interface CallModalProps {
   activeCall: ActiveCall | null;
@@ -205,7 +210,11 @@ export const CallModal: React.FC<CallModalProps> = ({
       } catch (err) {
         if (cancelled) return;
         console.error('Error al iniciar la llamada:', err);
-        alert('No se pudo iniciar la llamada. Revisa los permisos de micrófono y cámara.');
+        alert(
+          err instanceof DOMException
+            ? 'No se pudo usar el micrófono o la cámara. Revisa los permisos del navegador.'
+            : (err instanceof Error && err.message) || 'No se pudo iniciar la llamada.'
+        );
         onEndCallRef.current();
       }
     };
@@ -419,6 +428,9 @@ export const CallModal: React.FC<CallModalProps> = ({
           <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 font-mono">
             <ShieldCheck className="w-3 h-3 shrink-0" />
             <span>{formatTimer(callDuration)}</span>
+            {activeCall.isCaller && activeCall.billing && !activeCall.billing.canCoverNext && (
+              <span className="text-amber-300">· saldo bajo</span>
+            )}
           </div>
         </div>
 
@@ -456,6 +468,11 @@ export const CallModal: React.FC<CallModalProps> = ({
   return (
     <div id="callScreen" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md">
       <div className="relative w-full max-w-2xl h-[85vh] max-h-[640px] bg-slate-950 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col justify-between">
+        {activeCall.isCaller && activeCall.billing && !activeCall.billing.canCoverNext && (
+          <div role="alert" className="absolute top-14 inset-x-4 z-30 p-2.5 rounded-xl bg-amber-950/90 border border-amber-700 text-amber-200 text-[11px] text-center">
+            Tu saldo no alcanza para otro minuto: la llamada terminará cuando se cumpla este minuto.
+          </div>
+        )}
         {/* Top Header Bar */}
         <div className="absolute top-0 inset-x-0 p-4 z-20 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
           <div className="flex items-center gap-2">
@@ -466,6 +483,12 @@ export const CallModal: React.FC<CallModalProps> = ({
             <span className="text-xs font-mono text-slate-300 bg-slate-900/60 px-2 py-0.5 rounded-full border border-slate-700">
               {activeCall.status === 'calling' ? 'Llamando…' : formatTimer(callDuration)}
             </span>
+            {activeCall.isCaller && activeCall.rateCentsPerMin !== undefined && (
+              <span className="text-[11px] font-mono text-slate-300 bg-slate-900/60 px-2 py-0.5 rounded-full border border-slate-700">
+                {money(activeCall.rateCentsPerMin)}/min
+                {activeCall.billing ? ` · Saldo ${money(activeCall.billing.balanceCents)}` : ''}
+              </span>
+            )}
           </div>
 
           <button
