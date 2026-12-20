@@ -423,8 +423,37 @@ export default function App() {
           setActiveCall(null);
           alert('La otra persona rechazó la llamada.');
         }
+      } else if (signal.signalType === 'call_billing') {
+        // El servidor descontó un minuto: se actualiza el saldo que ve quien llama.
+        setActiveCall((prev) =>
+          prev && prev.callId === signal.callId
+            ? {
+                ...prev,
+                rateCentsPerMin: signal.rateCentsPerMin,
+                billing: {
+                  minute: signal.minute,
+                  balanceCents: signal.balanceCents,
+                  canCoverNext: Boolean(signal.canCoverNext),
+                },
+              }
+            : prev
+        );
       } else if (signal.signalType === 'call_ended') {
-        setActiveCall((prev) => (prev && prev.callId === signal.callId ? null : prev));
+        const current = activeCallRef.current;
+        if (current && current.callId === signal.callId) {
+          setActiveCall(null);
+          if (signal.reason === 'no_balance') {
+            alert(
+              current.isCaller
+                ? 'La llamada terminó porque se acabó tu saldo.'
+                : 'La llamada terminó porque quien llamó se quedó sin saldo.'
+            );
+          } else if (signal.reason === 'time_limit') {
+            alert('La llamada terminó: llegó al tiempo máximo de 3 horas.');
+          } else if (signal.reason === 'billing_error') {
+            alert('La llamada terminó por un problema técnico con el cobro.');
+          }
+        }
       }
     });
 
@@ -460,6 +489,17 @@ export default function App() {
 
   // ---------------- Llamadas ----------------
 
+  // Tarifas del catálogo (se piden una vez y se guardan).
+  const tariffsRef = useRef<Record<string, number> | null>(null);
+  const getCallRate = async (type: 'voice' | 'video'): Promise<number | null> => {
+    if (!tariffsRef.current) {
+      const pricing = await api.getPricing();
+      tariffsRef.current = pricing?.tariffs ?? null;
+    }
+    const v = tariffsRef.current?.[type === 'video' ? 'videoSameLanguageCentsPerMin' : 'callSameLanguageCentsPerMin'];
+    return typeof v === 'number' ? v : null;
+  };
+
   const handleStartCall = async (type: 'voice' | 'video', targetUser?: User, stream?: MediaStream) => {
     if (!currentUser) {
       setIsAuthOpen(true);
@@ -487,6 +527,23 @@ export default function App() {
 
     startingCallRef.current = true;
     try {
+      // La llamada se cobra por minuto iniciado: se muestra la tarifa y se pide confirmar ANTES de llamar.
+      let rate: number | null = null;
+      try {
+        rate = await getCallRate(type);
+      } catch {
+        rate = null;
+      }
+      if (rate === null) {
+        alert('No se pudo consultar la tarifa de la llamada. Inténtalo de nuevo.');
+        return;
+      }
+      const price = `$${(rate / 100).toFixed(2)}`;
+      const confirmed = window.confirm(
+        `${type === 'video' ? 'Esta videollamada' : 'Esta llamada'} a ${target.name} cuesta ${price} por minuto iniciado y se descuenta de tu saldo.\n\nSi dura menos de 10 segundos no se cobra.\n\n¿Llamar?`
+      );
+      if (!confirmed) return;
+
       const res = await api.sendWebRTCSignal({
         signalType: 'call_request',
         targetUserId: target.id,
@@ -503,6 +560,7 @@ export default function App() {
         callType: type,
         isCaller: true,
         status: 'calling',
+        rateCentsPerMin: typeof res.rateCentsPerMin === 'number' ? res.rateCentsPerMin : rate,
         caller: {
           id: currentUser.id,
           name: currentUser.name,
