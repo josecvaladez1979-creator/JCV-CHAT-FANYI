@@ -36,7 +36,7 @@ export interface ActiveCall {
   targetUser?: User;
   // Cobro (solo lo ve quien llama): tarifa por minuto y estado del saldo tras el último descuento.
   rateCentsPerMin?: number;
-  billing?: { minute: number; balanceCents: number; canCoverNext: boolean };
+  billing?: { minute: number; balanceCents: number; canCoverNext: boolean; free?: boolean };
 }
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -354,7 +354,7 @@ export const CallModal: React.FC<CallModalProps> = ({
 
   const handleHangUp = () => {
     if (callDuration > 0 && activeCall) {
-      incrementCallQuota(currentUser?.subscriptionPlan, callDuration, activeCall.callType);
+      incrementCallQuota(undefined, callDuration, activeCall.callType);
     }
     onEndCall();
   };
@@ -483,7 +483,12 @@ export const CallModal: React.FC<CallModalProps> = ({
             <span className="text-xs font-mono text-slate-300 bg-slate-900/60 px-2 py-0.5 rounded-full border border-slate-700">
               {activeCall.status === 'calling' ? 'Llamando…' : formatTimer(callDuration)}
             </span>
-            {activeCall.isCaller && activeCall.rateCentsPerMin !== undefined && (
+            {activeCall.isCaller && activeCall.billing?.free && (
+              <span className="text-[11px] font-mono text-emerald-300 bg-slate-900/60 px-2 py-0.5 rounded-full border border-slate-700">
+                Sin cobro
+              </span>
+            )}
+            {activeCall.isCaller && !activeCall.billing?.free && activeCall.rateCentsPerMin !== undefined && (
               <span className="text-[11px] font-mono text-slate-300 bg-slate-900/60 px-2 py-0.5 rounded-full border border-slate-700">
                 {money(activeCall.rateCentsPerMin)}/min
                 {activeCall.billing ? ` · Saldo ${money(activeCall.billing.balanceCents)}` : ''}

@@ -50,6 +50,7 @@ type WalletView = {
   balanceCents: number;
   expiresAt: string | null;
   daysLeft: number;
+  freeUsage?: boolean; // cuenta de administrador: usa todo sin cobro
 };
 
 const mxn = (cents: number) =>
@@ -97,6 +98,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         balanceCents: w.balanceCents,
         expiresAt: w.expiresAt,
         daysLeft: w.daysLeft,
+        freeUsage: Boolean(w.freeUsage),
       });
     } catch {
       // Si no se puede consultar el saldo, el chat sigue funcionando.
@@ -181,7 +183,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     let shouldSkipTranslation = false;
 
     if (!params.isE2EE && params.text.trim().length > 0) {
-      if (wallet !== null && wallet.balanceCents <= 0) {
+      if (wallet !== null && !wallet.freeUsage && wallet.balanceCents <= 0) {
         shouldSkipTranslation = true;
         (window as any).traduccionActiva = false;
 
@@ -204,7 +206,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     refreshWallet();
   };
 
-  const lowBalance = wallet !== null && wallet.balanceCents <= 0;
+  const lowBalance = wallet !== null && !wallet.freeUsage && wallet.balanceCents <= 0;
 
   return (
     <div className="flex-1 flex flex-col h-[calc(100vh-4rem)] bg-slate-950 overflow-hidden">
@@ -254,8 +256,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               title="Tu saldo para traducir con IA. Haz clic para ver o recargar."
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Saldo:</span>
-              <strong>{wallet ? mxn(wallet.balanceCents) : '—'}</strong>
+              <span>{wallet?.freeUsage ? 'Uso:' : 'Saldo:'}</span>
+              <strong>{wallet ? (wallet.freeUsage ? 'sin cobro' : mxn(wallet.balanceCents)) : '—'}</strong>
               {wallet && wallet.balanceCents > 0 && wallet.expiresAt && (
                 <span className="text-slate-400">· {wallet.daysLeft} d</span>
               )}

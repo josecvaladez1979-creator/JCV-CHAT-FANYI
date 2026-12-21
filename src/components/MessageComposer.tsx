@@ -103,6 +103,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
 
   // Tarifa vigente de la nota de voz traducida (centavos por minuto), para avisar antes de enviarla.
   const [audioCentsPerMin, setAudioCentsPerMin] = useState<number | null>(null);
+  const [freeUsage, setFreeUsage] = useState(false);
   useEffect(() => {
     let cancelled = false;
     api
@@ -110,6 +111,12 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
       .then((p: any) => {
         const v = p?.tariffs?.audioTranslatedCentsPerMin;
         if (!cancelled && typeof v === 'number') setAudioCentsPerMin(v);
+      })
+      .catch(() => {});
+    api
+      .getWallet()
+      .then((w: any) => {
+        if (!cancelled) setFreeUsage(Boolean(w?.freeUsage));
       })
       .catch(() => {});
     return () => {
@@ -272,8 +279,10 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
           </div>
 
           <p className="basis-full text-[10px] leading-snug text-rose-200/70">
-            Si en el canal hay otros idiomas, la nota se transcribe y se traduce con tu saldo
-            {audioCentsPerMin !== null && (
+            {freeUsage
+              ? 'Si en el canal hay otros idiomas, la nota se transcribe y se traduce sin cobro (cuenta de administrador)'
+              : 'Si en el canal hay otros idiomas, la nota se transcribe y se traduce con tu saldo'}
+            {!freeUsage && audioCentsPerMin !== null && (
               <>
                 {' '}
                 (≈ {(audioCentsPerMin / 100).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })} por minuto)
