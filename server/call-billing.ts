@@ -45,7 +45,7 @@ export interface BillingPorts {
     cents: number,
     feature: Feature,
     meta: Record<string, unknown>
-  ): Promise<{ ok: true; transactionId: string; balanceCents: number } | { ok: false }>;
+  ): Promise<{ ok: true; transactionId: string; balanceCents: number; free?: boolean } | { ok: false }>;
   refund(transactionId: string): Promise<unknown>;
   balance(userId: string): Promise<number>;
   online(userId: string): boolean;
@@ -175,7 +175,8 @@ export class CallBiller {
         chargedCents: rate,
         rateCentsPerMin: rate,
         balanceCents: result.balanceCents,
-        canCoverNext: result.balanceCents >= rate,
+        free: Boolean(result.free),
+        canCoverNext: Boolean(result.free) || result.balanceCents >= rate,
       });
       return true;
     } finally {

@@ -164,8 +164,10 @@ export function packNotice(pack: TopupPack): string {
 // -------------------- Tarifas de uso (centavos de MXN) --------------------
 // Se descuentan del saldo (cuyo IVA ya se pagó al recargar).
 // El chat de texto en el mismo idioma es gratis y no aparece aquí.
-// Hoy solo la traducción de texto está conectada; el resto queda definido
-// para cuando existan audio, llamadas y video.
+// Conectado hoy: traducción de texto (audioTranslatedCentsPerMin para notas de voz con otro idioma),
+// llamadas (callSameLanguageCentsPerMin) y videollamadas (videoSameLanguageCentsPerMin).
+// Definido pero SIN aplicar todavía: audioSameLanguageCentsPerMin (las notas de voz en el mismo idioma son
+// gratis) y las tarifas "Translated" de llamadas y video (no existe la traducción de voz en vivo).
 //
 // Referencia de costo de IA estimado (MXN): texto 0.004 por 1.000 caracteres,
 // audio traducido 0.43/min, llamada traducida 1.37/min, video traducido 1.40/min.

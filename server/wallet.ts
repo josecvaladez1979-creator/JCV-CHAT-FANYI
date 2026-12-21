@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { CreditTxType, Prisma, SaleKind, UsageFeature } from "@prisma/client";
 import { prisma } from "./db";
 import { recordSaleTx } from "./fiscal-records";
+import { FREE_USAGE_TX, hasFreeUsageRole } from "./free-usage";
 import { isExpired, nextExpiry } from "./wallet-rules";
 
 // ========================================================
@@ -20,6 +21,23 @@ type Db = Prisma.TransactionClient;
 type WalletRow = { id: string; balanceCents: number; expiresAt: Date | null };
 
 const walletSelect = { id: true, balanceCents: true, expiresAt: true } as const;
+
+// ¿Esta cuenta usa los servicios sin pagar? (administradores; ver free-usage.ts)
+// El resultado se recuerda 30 segundos para no consultar la base de datos en cada mensaje.
+const freeUsageCache = new Map<string, { free: boolean; until: number }>();
+
+export async function hasFreeUsage(userId: string): Promise<boolean> {
+  const now = Date.now();
+  const cached = freeUsageCache.get(userId);
+  if (cached && cached.until > now) return cached.free;
+
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+  const free = hasFreeUsageRole(user?.role);
+
+  if (freeUsageCache.size > 5000) freeUsageCache.clear();
+  freeUsageCache.set(userId, { free, until: now + 30_000 });
+  return free;
+}
 
 export class InsufficientFundsError extends Error {
   constructor() {
@@ -270,8 +288,15 @@ export async function debitWallet(input: {
   amountCents: number;
   feature: UsageFeature;
   metadata?: Prisma.InputJsonValue;
-}): Promise<{ transactionId: string; balanceCents: number }> {
+}): Promise<{ transactionId: string; balanceCents: number; free?: boolean }> {
   assertPositiveCents(input.amountCents);
+
+  // Cuenta de administrador: no se descuenta nada y no queda movimiento en el libro.
+  // (refundUsage ignora este identificador porque no existe en el libro.)
+  if (await hasFreeUsage(input.userId)) {
+    const state = await getWalletState(input.userId);
+    return { transactionId: FREE_USAGE_TX, balanceCents: state.balanceCents, free: true };
+  }
 
   const outcome = await prisma.$transaction(async (tx): Promise<DebitOutcome> => {
     const wallet = await loadFreshWallet(tx, input.userId, new Date());
