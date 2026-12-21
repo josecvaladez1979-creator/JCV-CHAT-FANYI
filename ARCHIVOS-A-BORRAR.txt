@@ -1,0 +1,19 @@
+Archivos que ya nadie usa (verificado: ningún otro archivo los importa y la app compila sin ellos).
+Se pueden recuperar desde el historial de GitHub si algún día los necesitas.
+
+BORRAR SIN RIESGO (copias o restos accidentales):
+  src/MessageComposer.tsx          <- copia idéntica de src/components/MessageComposer.tsx (NO borres la de components/)
+  src/MessageItem.tsx              <- copia idéntica de src/components/MessageItem.tsx (NO borres la de components/)
+  server/store.ts                  <- copia suelta de server/routes/store.ts, con rutas de importación equivocadas
+  src/modules/plans.ts             <- no se usa y tiene errores de sintaxis (el que se usa es src/plans.js)
+  metadata.json                    <- resto de la plantilla de Google AI Studio, nadie lo lee
+
+BORRAR (planes y suscripciones del diseño anterior; hoy se usa saldo con recargas):
+  src/components/SubscriptionModal.tsx
+  src/components/planesB2C.tsx
+  src/components/planesB2B.tsx
+  src/components/VaultView.tsx     <- pantalla de "bóveda" para empresas; el servidor no tiene nada que la respalde
+
+NO BORRAR (parecen sin uso pero sí se usan):
+  public/*.js                      <- los cargan las páginas HTML (administración, diagnóstico)
+  src/*.d.ts                       <- los usa el compilador de TypeScript
