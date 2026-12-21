@@ -434,6 +434,7 @@ export default function App() {
                   minute: signal.minute,
                   balanceCents: signal.balanceCents,
                   canCoverNext: Boolean(signal.canCoverNext),
+                  free: Boolean(signal.free),
                 },
               }
             : prev
@@ -528,21 +529,31 @@ export default function App() {
     startingCallRef.current = true;
     try {
       // La llamada se cobra por minuto iniciado: se muestra la tarifa y se pide confirmar ANTES de llamar.
-      let rate: number | null = null;
+      // Las cuentas de administrador no pagan: no hay tarifa que confirmar.
+      let free = false;
       try {
-        rate = await getCallRate(type);
+        free = Boolean((await api.getWallet())?.freeUsage);
       } catch {
-        rate = null;
+        free = false;
       }
-      if (rate === null) {
-        alert('No se pudo consultar la tarifa de la llamada. Inténtalo de nuevo.');
-        return;
+
+      let rate: number | null = null;
+      if (!free) {
+        try {
+          rate = await getCallRate(type);
+        } catch {
+          rate = null;
+        }
+        if (rate === null) {
+          alert('No se pudo consultar la tarifa de la llamada. Inténtalo de nuevo.');
+          return;
+        }
+        const price = `$${(rate / 100).toFixed(2)}`;
+        const confirmed = window.confirm(
+          `${type === 'video' ? 'Esta videollamada' : 'Esta llamada'} a ${target.name} cuesta ${price} por minuto iniciado y se descuenta de tu saldo.\n\nSi dura menos de 10 segundos no se cobra.\n\n¿Llamar?`
+        );
+        if (!confirmed) return;
       }
-      const price = `$${(rate / 100).toFixed(2)}`;
-      const confirmed = window.confirm(
-        `${type === 'video' ? 'Esta videollamada' : 'Esta llamada'} a ${target.name} cuesta ${price} por minuto iniciado y se descuenta de tu saldo.\n\nSi dura menos de 10 segundos no se cobra.\n\n¿Llamar?`
-      );
-      if (!confirmed) return;
 
       const res = await api.sendWebRTCSignal({
         signalType: 'call_request',
@@ -560,7 +571,7 @@ export default function App() {
         callType: type,
         isCaller: true,
         status: 'calling',
-        rateCentsPerMin: typeof res.rateCentsPerMin === 'number' ? res.rateCentsPerMin : rate,
+        rateCentsPerMin: free ? undefined : typeof res.rateCentsPerMin === 'number' ? res.rateCentsPerMin : (rate ?? undefined),
         caller: {
           id: currentUser.id,
           name: currentUser.name,
