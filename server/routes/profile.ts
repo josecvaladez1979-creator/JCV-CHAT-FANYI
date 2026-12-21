@@ -52,7 +52,7 @@ profileRouter.put(
   changeLimiter,
   asyncHandler(async (req, res) => {
     const parsed = parseAvatarUpload(req.body?.image);
-    if (!parsed.ok) {
+    if (parsed.ok === false) {
       res.status(400).json({ error: parsed.error });
       return;
     }

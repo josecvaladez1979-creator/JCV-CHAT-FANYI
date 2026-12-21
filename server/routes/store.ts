@@ -15,7 +15,7 @@ import {
 import { asyncHandler } from "../http";
 import { requireAuth } from "../security";
 import { checkoutReady } from "../stripe-payments";
-import { getWalletState } from "../wallet";
+import { getWalletState, hasFreeUsage } from "../wallet";
 
 export const catalogRouter = Router();
 
@@ -137,6 +137,7 @@ catalogRouter.get(
   requireAuth,
   asyncHandler(async (req, res) => {
     const state = await getWalletState(req.user!.id);
+    const freeUsage = await hasFreeUsage(req.user!.id);
 
     const daysLeft = state.expiresAt
       ? Math.max(
@@ -152,6 +153,8 @@ catalogRouter.get(
       expiresAt: state.expiresAt ? state.expiresAt.toISOString() : null,
       daysLeft,
       expired: state.expired,
+      // Cuentas de administrador: usan los servicios sin cobro.
+      freeUsage,
       notice: state.balanceCents > 0 ? EXPIRY_NOTICE : null,
     });
   })

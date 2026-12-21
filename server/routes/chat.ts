@@ -142,13 +142,13 @@ chatRouter.post(
   channelLimiter,
   asyncHandler(async (req, res) => {
     const parsed = parseChannelInput(req.body);
-    if (!parsed.ok) {
+    if (parsed.ok === false) {
       res.status(400).json({ error: parsed.error });
       return;
     }
 
     const result = await createChannel(req.user!.id, parsed.value);
-    if (!result.ok) {
+    if (result.ok === false) {
       res.status(result.error === "exists" ? 409 : 429).json({
         error:
           result.error === "exists"
@@ -237,7 +237,7 @@ chatRouter.post(
 
     // Se ignoran senderId, senderName, etc. del cuerpo: manda la sesión.
     const parsed = parseMessageInput(req.body, channel.isE2EE);
-    if (!parsed.ok) {
+    if (parsed.ok === false) {
       res.status(400).json({ error: parsed.error });
       return;
     }
@@ -634,7 +634,7 @@ chatRouter.delete(
   asyncHandler(async (req, res) => {
     const result = await deleteMessage(req.user!.id, req.params.id);
 
-    if (!result.ok) {
+    if (result.ok === false) {
       res.status(result.error === "forbidden" ? 403 : 404).json({
         error:
           result.error === "forbidden"

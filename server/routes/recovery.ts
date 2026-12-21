@@ -60,7 +60,7 @@ recoveryRouter.post(
   resetLimiter,
   asyncHandler(async (req, res) => {
     const password = validateNewPassword(req.body?.password);
-    if (!password.ok) {
+    if (password.ok === false) {
       res.status(400).json({ error: password.error });
       return;
     }
