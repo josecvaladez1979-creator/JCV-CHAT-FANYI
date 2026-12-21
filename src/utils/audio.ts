@@ -18,7 +18,7 @@ export function speakText(text: string, langCode: LanguageCode, rate = 1.0): Pro
     utterance.pitch = 1.0;
 
     const langMap: Record<LanguageCode, string> = {
-      es: 'es-ES',
+      es: 'es-MX',
       en: 'en-US',
       zh: 'zh-CN',
       ja: 'ja-JP',
@@ -29,7 +29,7 @@ export function speakText(text: string, langCode: LanguageCode, rate = 1.0): Pro
       ru: 'ru-RU',
       ko: 'ko-KR',
       ar: 'ar-SA',
-      hi: 'hi-IN',
+      pl: 'pl-PL',
     };
 
     utterance.lang = langMap[langCode] || 'es-ES';
