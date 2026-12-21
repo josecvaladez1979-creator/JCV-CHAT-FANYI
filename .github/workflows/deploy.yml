@@ -1,4 +1,7 @@
-name: CI/CD — JCV CHAT FĀNYÌ
+name: Revisión — JCV CHAT FĀNYÌ
+
+# Revisa que el código compile y pase el chequeo de tipos en cada cambio.
+# El despliegue NO se hace aquí: Render despliega solo cuando llega un cambio a main.
 
 on:
   push:
@@ -12,9 +15,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ═══════════════════════════════════════
-  # JOB 1: Calidad (typecheck + build)
-  # ═══════════════════════════════════════
   quality:
     name: 🔍 Typecheck + Build
     runs-on: ubuntu-latest
@@ -23,7 +23,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -41,31 +41,3 @@ jobs:
         run: npm run build
         env:
           NODE_ENV: production
-
-  # ═══════════════════════════════════════
-  # JOB 2: Deploy a Render (solo push a main)
-  # ═══════════════════════════════════════
-  deploy:
-    name: 🚀 Deploy a Render
-    needs: quality
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    environment: production
-
-    steps:
-      - name: Trigger Render Deploy Hook
-        run: |
-          echo "🚀 Disparando deploy en Render..."
-          RESPONSE=$(curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}")
-          echo "✅ Render respondió: $RESPONSE"
-
-      - name: Esperar y verificar
-        run: |
-          sleep 60
-          echo "⏳ Esperando 60s a que Render termine el build..."
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${{ vars.PRODUCTION_URL }}/api/siliconflow/status" || echo "000")
-          if [ "$STATUS" = "200" ]; then
-            echo "✅ API respondiendo correctamente"
-          else
-            echo "⚠️  API aún no responde (status: $STATUS). Render puede tardar 2-3 min."
-          fi
