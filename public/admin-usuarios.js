@@ -98,6 +98,101 @@
     }
   });
 
+  const pesos = (cents) => "$" + (cents / 100).toFixed(2);
+
+  $("walletBtn").addEventListener("click", async () => {
+    say("Consultando…", true);
+    $("walletInfo").textContent = "";
+    try {
+      const res = await api("/api/admin/users/wallet?email=" + encodeURIComponent($("grantEmail").value));
+      const w = await res.json();
+      $("walletInfo").textContent =
+        w.name + " (" + w.email + "): " +
+        (w.freeUsage ? "uso sin cobro (administrador). " : "") +
+        "saldo " + pesos(w.balanceCents) +
+        (w.expiresAt ? ", vence el " + when(w.expiresAt) : "");
+      say("", true);
+    } catch (e) {
+      say(e.message, false);
+    }
+  });
+
+  $("grantBtn").addEventListener("click", async () => {
+    const email = $("grantEmail").value.trim();
+    const amount = $("grantAmount").value.trim();
+    if (!email || !amount) {
+      say("Escribe el correo y el monto en pesos.", false);
+      return;
+    }
+    const sure = window.confirm("Se regalarán $" + amount + " a " + email + ". ¿Continuar?");
+    if (!sure) {
+      say("Cancelado. No se regaló nada.", true);
+      return;
+    }
+    say("Regalando saldo…", true);
+    try {
+      const res = await jsonPost("/api/admin/users/credit", {
+        email: email,
+        amountMxn: amount,
+        validityDays: Number($("grantDays").value) || 30,
+        note: $("grantNote").value,
+      });
+      const r = await res.json();
+      $("walletInfo").textContent = r.name + " (" + r.email + "): ahora tiene " + pesos(r.balanceCents) + ".";
+      say("Listo: se regalaron " + pesos(r.amountCents) + " a " + r.email + ".", true);
+    } catch (e) {
+      say(e.message, false);
+    }
+  });
+
+  $("modelsBtn").addEventListener("click", async () => {
+    say("Consultando tu cuenta del proveedor…", true);
+    try {
+      const data = await (await api("/api/admin/translation/models")).json();
+      const select = $("labModel");
+      select.textContent = "";
+      const first = document.createElement("option");
+      first.value = "";
+      first.textContent = "Los configurados hoy";
+      select.appendChild(first);
+      for (const m of data.models) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = m.id + (m.dedicated ? "  (hecho para traducir)" : "");
+        select.appendChild(opt);
+      }
+      $("modelsInfo").textContent =
+        "Principal hoy: " + (data.primary || "ninguno") + " · Respaldo: " + (data.fallback || "ninguno") +
+        " · " + data.models.length + " modelos disponibles en tu cuenta.";
+      say("", true);
+    } catch (e) {
+      say(e.message, false);
+    }
+  });
+
+  $("labBtn").addEventListener("click", async () => {
+    say("Traduciendo a los otros 11 idiomas… (puede tardar un minuto)", true);
+    const list = $("labResults");
+    list.textContent = "";
+    try {
+      const data = await (
+        await jsonPost("/api/admin/translation/test", {
+          text: $("labText").value,
+          source: $("labSource").value,
+          model: $("labModel").value,
+        })
+      ).json();
+      for (const r of data.results) {
+        const li = document.createElement("li");
+        li.textContent = r.name + ": " + (r.text === null ? "— falló —" : r.text + "  (" + r.ms + " ms)");
+        list.appendChild(li);
+      }
+      say("Listo. Compara las traducciones; las que dicen “falló” no se pudieron hacer con ese modelo.", true);
+    } catch (e) {
+      say(e.message, false);
+    }
+  });
+
   $("statsBtn").addEventListener("click", async () => {
     say("Consultando…", true);
     try {

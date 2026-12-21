@@ -24,7 +24,7 @@
 </head>
 <body>
   <h1>Administración</h1>
-  <p class="note">Recuperar cuentas y limpiar mensajes. Solo para administradores.</p>
+  <p class="note">Recuperar cuentas, regalar saldo, probar la traducción y limpiar mensajes. Solo para administradores.</p>
   <div id="msg" class="msg" role="status"></div>
 
   <section id="login" class="card">
@@ -52,6 +52,52 @@
         <input id="link" type="text" readonly />
         <div class="row"><button id="copyBtn" type="button" class="secondary">Copiar enlace</button></div>
       </div>
+    </div>
+
+    <div class="card">
+      <h2>Saldo de cuentas</h2>
+      <p class="note">
+        Tu cuenta de administrador usa traducciones, notas de voz, llamadas y videollamadas <strong>sin cobro</strong>
+        (para que pague como los demás, pon ADMIN_FREE_USAGE=off en Render). Para probar con cuentas normales,
+        regálales saldo aquí. Queda registrado en el libro de movimientos. Máximo $1,000 por regalo.
+      </p>
+      <div class="row">
+        <input id="grantEmail" type="email" placeholder="Correo de la cuenta" />
+        <button id="walletBtn" type="button" class="secondary">Ver saldo</button>
+      </div>
+      <p id="walletInfo" class="note"></p>
+      <div class="row">
+        <input id="grantAmount" type="text" inputmode="decimal" placeholder="Pesos (ej. 50)" style="width:120px" />
+        <input id="grantDays" type="number" min="1" max="365" value="30" style="width:80px" title="Días de vigencia" />
+        <input id="grantNote" type="text" maxlength="120" placeholder="Motivo (ej. prueba)" />
+        <button id="grantBtn" type="button">Regalar saldo</button>
+      </div>
+      <p class="note">El saldo regalado vence en los días indicados, como cualquier recarga.</p>
+    </div>
+
+    <div class="card">
+      <h2>Laboratorio de traducción</h2>
+      <p class="note">
+        Compara modelos de IA en tus 12 idiomas antes de cambiarlos. Cada prueba traduce la frase a los otros 11 idiomas
+        (cuesta centavos de tu cuenta del proveedor). Para cambiar el modelo, edita TEXT_MODEL y TEXT_MODEL_FALLBACK en Render.
+      </p>
+      <div class="row"><button id="modelsBtn" type="button" class="secondary">Ver modelos de mi cuenta</button></div>
+      <p id="modelsInfo" class="note"></p>
+      <div class="row">
+        <select id="labModel"><option value="">Los configurados hoy</option></select>
+        <select id="labSource">
+          <option value="es">Español</option><option value="en">Inglés</option><option value="zh">Chino</option>
+          <option value="ja">Japonés</option><option value="fr">Francés</option><option value="de">Alemán</option>
+          <option value="pt">Portugués</option><option value="it">Italiano</option><option value="ru">Ruso</option>
+          <option value="ko">Coreano</option><option value="ar">Árabe</option><option value="pl">Polaco</option>
+        </select>
+      </div>
+      <div class="row">
+        <input id="labText" type="text" maxlength="300" style="flex:1;min-width:220px"
+               value="Oye, ¿nos vemos a las 8? Llevo el pastel, no se lo digas a nadie jaja 🎂" />
+        <button id="labBtn" type="button">Probar</button>
+      </div>
+      <ul id="labResults"></ul>
     </div>
 
     <div class="card">
