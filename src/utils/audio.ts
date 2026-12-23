@@ -1,53 +1,93 @@
 import { LanguageCode } from '../types';
 
-/**
- * Text-to-speech using browser Web Speech API with language selection
- */
-export function speakText(text: string, langCode: LanguageCode, rate = 1.0): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (!('speechSynthesis' in window)) {
-      reject(new Error('Speech synthesis not supported in this browser.'));
-      return;
+// Código de idioma que entiende el navegador para leer en voz alta.
+export const TTS_LANG_MAP: Record<LanguageCode, string> = {
+  es: 'es-MX',
+  en: 'en-US',
+  zh: 'zh-CN',
+  ja: 'ja-JP',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  pt: 'pt-BR',
+  it: 'it-IT',
+  ru: 'ru-RU',
+  ko: 'ko-KR',
+  ar: 'ar-SA',
+  pl: 'pl-PL',
+};
+
+const normLang = (l: string) => l.replace('_', '-').toLowerCase();
+
+// Elige la mejor voz instalada: la exacta (es-MX); si no, otra del mismo idioma (en español, es-US,
+// es-419 y es-ES primero); si no hay ninguna, nada (el navegador usará su voz por defecto).
+export function pickVoice<T extends { lang: string }>(voices: T[], wanted: string): T | undefined {
+  const w = normLang(wanted);
+  const base = w.split('-')[0];
+
+  const exact = voices.find((v) => normLang(v.lang) === w);
+  if (exact) return exact;
+
+  const sameLanguage = voices.filter((v) => normLang(v.lang).split('-')[0] === base);
+  if (sameLanguage.length === 0) return undefined;
+
+  if (base === 'es') {
+    for (const preferred of ['es-us', 'es-419', 'es-es']) {
+      const found = sameLanguage.find((v) => normLang(v.lang) === preferred);
+      if (found) return found;
     }
+  }
+  return sameLanguage[0];
+}
 
-    // Cancel any ongoing speech
-    window.speechSynthesis.cancel();
+// Las voces del navegador se cargan con retraso: la primera vez la lista llega vacía.
+// Antes se leía en ese momento y se quedaba sin voz elegida; ahora se espera (máximo 1.5 s).
+function loadVoices(timeoutMs = 1500): Promise<SpeechSynthesisVoice[]> {
+  const synth = window.speechSynthesis;
+  const now = synth.getVoices();
+  if (now.length > 0) return Promise.resolve(now);
 
+  return new Promise((resolve) => {
+    const done = () => {
+      synth.removeEventListener?.('voiceschanged', done);
+      clearTimeout(timer);
+      resolve(synth.getVoices());
+    };
+    const timer = setTimeout(done, timeoutMs);
+    synth.addEventListener?.('voiceschanged', done);
+  });
+}
+
+/**
+ * Lee un texto en voz alta con la voz del aparato (Web Speech API).
+ */
+export async function speakText(text: string, langCode: LanguageCode, rate = 1.0): Promise<void> {
+  if (!('speechSynthesis' in window)) {
+    throw new Error('Este navegador no puede leer en voz alta.');
+  }
+  if (!text || !text.trim()) return;
+
+  const synth = window.speechSynthesis;
+  synth.cancel();
+
+  const wanted = TTS_LANG_MAP[langCode] || 'es-MX';
+  const voice = pickVoice(await loadVoices(), wanted);
+
+  return new Promise((resolve) => {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = rate;
     utterance.pitch = 1.0;
-
-    const langMap: Record<LanguageCode, string> = {
-      es: 'es-MX',
-      en: 'en-US',
-      zh: 'zh-CN',
-      ja: 'ja-JP',
-      fr: 'fr-FR',
-      de: 'de-DE',
-      pt: 'pt-BR',
-      it: 'it-IT',
-      ru: 'ru-RU',
-      ko: 'ko-KR',
-      ar: 'ar-SA',
-      pl: 'pl-PL',
-    };
-
-    utterance.lang = langMap[langCode] || 'es-ES';
-
-    // Pick best matching voice
-    const voices = window.speechSynthesis.getVoices();
-    const matchedVoice = voices.find((v) => v.lang.startsWith(utterance.lang.slice(0, 2)));
-    if (matchedVoice) {
-      utterance.voice = matchedVoice;
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+    } else {
+      utterance.lang = wanted.split('-')[0]; // "es": sin región, para que el aparato use la que tenga
     }
-
     utterance.onend = () => resolve();
     utterance.onerror = (e) => {
-      console.warn('Speech synthesis notice:', e);
-      resolve(); // Do not block if speech interrupted
+      console.warn('Aviso de la voz del aparato:', e);
+      resolve(); // no bloquea nada si se interrumpe
     };
-
-    window.speechSynthesis.speak(utterance);
+    synth.speak(utterance);
   });
 }
 
