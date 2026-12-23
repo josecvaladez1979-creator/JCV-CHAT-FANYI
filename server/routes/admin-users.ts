@@ -14,7 +14,7 @@ import {
   configuredModels,
   isDedicatedMtModel,
   listProviderModels,
-  translateDetailed,
+  translateDiagnosed,
   translationAvailable,
 } from "../translation-provider";
 
@@ -231,14 +231,21 @@ adminUsersRouter.post(
     }
 
     const targets = Object.keys(LANGUAGE_NAMES).filter((code) => code !== source);
-    const results: { code: string; name: string; text: string | null; ms: number | null; model: string | null }[] = [];
+    const results: { code: string; name: string; text: string | null; ms: number | null; model: string | null; error: string | null }[] = [];
     let next = 0;
     await Promise.all(
       Array.from({ length: 4 }, async () => {
         while (next < targets.length) {
           const code = targets[next++];
-          const r = await translateDetailed({ source: languageName(source), target: languageName(code), text, model });
-          results.push({ code, name: languageName(code), text: r?.text ?? null, ms: r?.ms ?? null, model: r?.model ?? null });
+          const d = await translateDiagnosed({ source: languageName(source), target: languageName(code), text, model });
+          results.push({
+            code,
+            name: languageName(code),
+            text: d.result?.text ?? null,
+            ms: d.result?.ms ?? null,
+            model: d.result?.model ?? null,
+            error: d.result ? null : d.reasons.join(" · "),
+          });
         }
       })
     );
