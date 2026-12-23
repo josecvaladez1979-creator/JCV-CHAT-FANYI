@@ -23,11 +23,16 @@ export function configuredModels(env: Env = process.env): { primary: string | nu
   return { primary, fallback: fallback && fallback !== primary ? fallback : null };
 }
 
-// Qwen3 es un modelo "híbrido": por defecto PIENSA antes de responder. Para traducir no hace falta:
-// pensar encarece cada mensaje y lo vuelve más lento. Solo los modelos que SiliconFlow documenta aceptan
-// este ajuste; a los demás no se les envía (salvo que se active TEXT_DISABLE_THINKING=on).
+// Los modelos "híbridos" (Qwen3, Qwen3.5, Qwen3.6…) PIENSAN por defecto antes de responder, y ese
+// pensamiento gasta el mismo límite de texto que la respuesta: con un límite corto el modelo se queda sin
+// espacio y devuelve la respuesta VACÍA. Para traducir no hace falta pensar (es más lento y caro), así que
+// se apaga con enable_thinking=false. Solo se envía a los modelos que lo aceptan; si aparece uno nuevo que
+// no esté aquí, se descubre solo (ver `attempt`) o se fuerza con TEXT_DISABLE_THINKING=on.
 export function supportsThinkingSwitch(model: string, env: Env = process.env): boolean {
-  return /^Qwen\/Qwen3-(8B|14B|32B|30B-A3B)$/.test(model) || env.TEXT_DISABLE_THINKING?.trim().toLowerCase() === "on";
+  return (
+    /^Qwen\/Qwen3(\.\d+)?-\d+B(-A\d+B)?$/.test(model) || // Qwen3-32B, Qwen3.5-35B-A3B, Qwen3.6-27B…
+    env.TEXT_DISABLE_THINKING?.trim().toLowerCase() === "on"
+  );
 }
 
 // Tope de la respuesta, proporcional al texto: evita que un fallo del modelo
@@ -79,7 +84,13 @@ const GENERAL_SYSTEM_PROMPT =
   "If the text is already in the target language, return it as is. " +
   "Reply with the translation only: no quotes, notes or explanations.";
 
-export function buildRequestBody(model: string, params: TranslateParams, env: Env = process.env): Record<string, unknown> {
+// `thinking`: "off" fuerza enable_thinking=false; "omit" no lo envía; sin valor, según el modelo.
+export function buildRequestBody(
+  model: string,
+  params: TranslateParams,
+  env: Env = process.env,
+  thinking?: "off" | "omit"
+): Record<string, unknown> {
   const src = label(params.source);
   const tgt = label(params.target);
   const common = { model, max_tokens: maxTokensFor(params.text) };
@@ -95,7 +106,7 @@ export function buildRequestBody(model: string, params: TranslateParams, env: En
   return {
     ...common,
     temperature: 0.1,
-    ...(supportsThinkingSwitch(model, env) ? { enable_thinking: false } : {}),
+    ...((thinking === "off" || (thinking !== "omit" && supportsThinkingSwitch(model, env))) ? { enable_thinking: false } : {}),
     messages: [
       { role: "system", content: GENERAL_SYSTEM_PROMPT },
       {
@@ -119,41 +130,102 @@ export function acceptableOutput(output: string | null, input: string): output i
 // ---------------- Llamada al proveedor ----------------
 
 export type TranslateResult = { text: string; model: string; ms: number };
+export type Diagnosed = { result: TranslateResult | null; reasons: string[] };
 type Deps = { fetchImpl?: typeof fetch; env?: Env; baseUrl?: string; timeoutMs?: number };
 
-async function attempt(model: string, params: TranslateParams, deps: Required<Deps>): Promise<TranslateResult | null> {
+type Once =
+  | { ok: true; result: TranslateResult }
+  | { ok: false; reason: string; sentThinkingOff: boolean; emptyReply: boolean; http400: boolean };
+
+// Mensaje de error del proveedor, corto y en una línea (no incluye llaves ni el texto del usuario).
+const brief = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 140);
+
+async function once(
+  model: string,
+  params: TranslateParams,
+  deps: Required<Deps>,
+  thinking?: "off" | "omit"
+): Promise<Once> {
   const apiKey = deps.env.SILICONFLOW_API_KEY?.trim();
-  if (!isConfigured(apiKey)) return null;
+  const body = buildRequestBody(model, params, deps.env, thinking);
+  const sentThinkingOff = "enable_thinking" in body;
+  const fail = (reason: string, extra: Partial<Once & { ok: false }> = {}): Once => ({
+    ok: false,
+    reason,
+    sentThinkingOff,
+    emptyReply: false,
+    http400: false,
+    ...extra,
+  });
+  if (!isConfigured(apiKey)) return fail("falta SILICONFLOW_API_KEY");
 
   const started = Date.now();
   try {
     const response = await deps.fetchImpl(`${deps.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(buildRequestBody(model, params, deps.env)),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(deps.timeoutMs),
     });
 
     if (!response.ok) {
-      console.error(`Proveedor de traducción (${model}) respondió:`, response.status);
-      return null;
+      let detail = "";
+      try {
+        const err = (await response.json()) as { message?: unknown; error?: { message?: unknown } };
+        const msg = err?.error?.message ?? err?.message;
+        if (typeof msg === "string") detail = ` — ${brief(msg)}`;
+      } catch {
+        /* sin detalle */
+      }
+      return fail(`el proveedor respondió HTTP ${response.status}${detail}`, { http400: response.status === 400 });
     }
 
-    const result = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const content = result.choices?.[0]?.message?.content;
+    const result = (await response.json()) as {
+      choices?: Array<{ finish_reason?: string; message?: { content?: string; reasoning_content?: string } }>;
+    };
+    const choice = result.choices?.[0];
+    const content = choice?.message?.content;
     const text = typeof content === "string" ? cleanModelOutput(content) || null : null;
-    return acceptableOutput(text, params.text) ? { text, model, ms: Date.now() - started } : null;
+
+    if (!text) {
+      const thought = Boolean(choice?.message?.reasoning_content) || choice?.finish_reason === "length";
+      return fail(
+        `respuesta vacía (${choice?.finish_reason ?? "sin motivo"})${thought ? ": el modelo gastó su espacio pensando" : ""}`,
+        { emptyReply: true }
+      );
+    }
+    if (!acceptableOutput(text, params.text)) return fail("respuesta descartada (demasiado larga o con restos de las instrucciones)");
+    return { ok: true, result: { text, model, ms: Date.now() - started } };
   } catch (error) {
-    console.error(`Fallo al contactar al proveedor de traducción (${model}):`, error instanceof Error ? error.name : "desconocido");
-    return null;
+    const name = error instanceof Error ? error.name : "";
+    return fail(name === "TimeoutError" || name === "AbortError" ? `tiempo agotado (${Math.round(deps.timeoutMs / 1000)} s)` : "error de red");
   }
 }
 
+// Un modelo, con hasta 2 intentos:
+//  · si respondió VACÍO (se quedó pensando) y no se había apagado el pensamiento → se reintenta apagándolo;
+//  · si rechazó el ajuste enable_thinking (HTTP 400) → se reintenta sin enviarlo.
+async function attempt(model: string, params: TranslateParams, deps: Required<Deps>): Promise<{ result: TranslateResult | null; reason: string }> {
+  const first = await once(model, params, deps);
+  if (first.ok === true) return { result: first.result, reason: "" };
+
+  let last = first;
+  if (first.emptyReply && !first.sentThinkingOff && !isDedicatedMtModel(model)) {
+    const second = await once(model, params, deps, "off");
+    if (second.ok === true) return { result: second.result, reason: "" };
+    last = second;
+  } else if (first.http400 && first.sentThinkingOff) {
+    const second = await once(model, params, deps, "omit");
+    if (second.ok === true) return { result: second.result, reason: "" };
+    last = second;
+  }
+  console.error(`[traducción] ${model}: ${last.reason}`);
+  return { result: null, reason: last.reason };
+}
+
 // Prueba el modelo principal y, si falla, el de respaldo. Con `model` prueba solo ese (laboratorio).
-export async function translateDetailed(
-  params: TranslateParams & { model?: string },
-  deps: Deps = {}
-): Promise<TranslateResult | null> {
+// Devuelve además el motivo de cada falla para poder mostrarlo.
+export async function translateDiagnosed(params: TranslateParams & { model?: string }, deps: Deps = {}): Promise<Diagnosed> {
   const env = deps.env ?? process.env;
   const full: Required<Deps> = {
     fetchImpl: deps.fetchImpl ?? fetch,
@@ -164,12 +236,22 @@ export async function translateDetailed(
 
   const { primary, fallback } = configuredModels(env);
   const models = params.model ? [params.model] : [primary, fallback].filter((m): m is string => Boolean(m));
+  if (models.length === 0) return { result: null, reasons: ["no hay modelo configurado (TEXT_MODEL)"] };
 
+  const reasons: string[] = [];
   for (const model of models) {
-    const result = await attempt(model, params, full);
-    if (result) return result;
+    const r = await attempt(model, params, full);
+    if (r.result) return { result: r.result, reasons };
+    reasons.push(`${model}: ${r.reason}`);
   }
-  return null;
+  return { result: null, reasons };
+}
+
+export async function translateDetailed(
+  params: TranslateParams & { model?: string },
+  deps: Deps = {}
+): Promise<TranslateResult | null> {
+  return (await translateDiagnosed(params, deps)).result;
 }
 
 export async function translateWithProvider(params: TranslateParams): Promise<string | null> {
