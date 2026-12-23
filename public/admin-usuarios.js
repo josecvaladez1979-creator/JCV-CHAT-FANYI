@@ -184,7 +184,7 @@
       ).json();
       for (const r of data.results) {
         const li = document.createElement("li");
-        li.textContent = r.name + ": " + (r.text === null ? "— falló —" : r.text + "  (" + r.ms + " ms)");
+        li.textContent = r.name + ": " + (r.text === null ? "— falló: " + (r.error || "sin motivo") : r.text + "  (" + r.ms + " ms)");
         list.appendChild(li);
       }
       say("Listo. Compara las traducciones; las que dicen “falló” no se pudieron hacer con ese modelo.", true);
