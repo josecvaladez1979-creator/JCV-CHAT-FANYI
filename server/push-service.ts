@@ -1,5 +1,6 @@
 import { prisma } from "./db";
 import { buildCallPayload, buildPushPayload, createThrottle, topicFor, type PushSubscriptionInput } from "./push-rules";
+import { deliverPush, pushHost, type PushOutcome } from "./push-delivery";
 
 // ========================================================
 // NOTIFICACIONES PUSH — avisos con la aplicación CERRADA
@@ -119,34 +120,23 @@ export function createPushService(deps: PushDeps = {}) {
     return pending;
   }
 
-  // Envía un mismo aviso a varios aparatos y limpia los que ya no existen.
+  let lastLogAt = -Infinity;
+
+  // Envía un mismo aviso a varios aparatos, limpia los que ya no existen y deja rastro de las fallas.
   async function deliver(
     ctx: { webpush: WebPush },
     subs: { id: string; endpoint: string; p256dh: string; auth: string }[],
     payload: string,
     options: Record<string, unknown>
-  ): Promise<{ sent: number; removed: number; failed: number }> {
-    const result = { sent: 0, removed: 0, failed: 0 };
-
-    await mapLimit(subs, 8, async (s) => {
-      try {
-        await ctx.webpush.sendNotification(
-          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          payload,
-          options
-        );
-        result.sent++;
-      } catch (error: any) {
-        // 404/410: el aparato ya no existe (se desinstaló o quitó el permiso): se borra.
-        if (error?.statusCode === 404 || error?.statusCode === 410) {
-          await prisma.pushSubscription.deleteMany({ where: { id: s.id } }).catch(() => {});
-          result.removed++;
-        } else {
-          result.failed++;
-        }
-      }
+  ): Promise<PushOutcome> {
+    const result = await deliverPush(ctx.webpush, subs, payload, options, async (s) => {
+      await prisma.pushSubscription.deleteMany({ where: { id: s.id } });
     });
 
+    if (result.failed > 0 && now() - lastLogAt > 60_000) {
+      lastLogAt = now();
+      console.error(`[push] ${result.failed} aviso(s) no se pudieron entregar: ${result.errors.join(" | ")}`);
+    }
     return result;
   }
 
@@ -186,8 +176,8 @@ export function createPushService(deps: PushDeps = {}) {
       text: string;
       isE2EE: boolean;
       isAudio?: boolean;
-    }): Promise<{ sent: number; removed: number; failed: number }> {
-      const empty = { sent: 0, removed: 0, failed: 0 };
+    }): Promise<PushOutcome> {
+      const empty: PushOutcome = { sent: 0, removed: 0, failed: 0, errors: [] };
 
       const ctx = await init();
       if (!ctx) return empty;
@@ -221,15 +211,15 @@ export function createPushService(deps: PushDeps = {}) {
       callId: string;
       callerName: string;
       callType: "voice" | "video";
-    }): Promise<{ sent: number; removed: number; failed: number }> {
+    }): Promise<PushOutcome> {
       const ctx = await init();
-      if (!ctx) return { sent: 0, removed: 0, failed: 0 };
+      if (!ctx) return { sent: 0, removed: 0, failed: 0, errors: [] };
 
       const subs = await prisma.pushSubscription.findMany({
         where: { userId: input.calleeId },
         take: MAX_SUBSCRIPTIONS_PER_USER,
       });
-      if (subs.length === 0) return { sent: 0, removed: 0, failed: 0 };
+      if (subs.length === 0) return { sent: 0, removed: 0, failed: 0, errors: [] };
 
       const payload = JSON.stringify(buildCallPayload(input.kind, input));
       return deliver(ctx, subs, payload, {
@@ -237,6 +227,39 @@ export function createPushService(deps: PushDeps = {}) {
         urgency: "high",
         topic: topicFor(input.callId),
       });
+    },
+
+    // Aparatos de esta cuenta que el servidor conoce (sin mostrar llaves).
+    async listDevices(userId: string) {
+      const rows = await prisma.pushSubscription.findMany({
+        where: { userId },
+        select: { endpoint: true, userAgent: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: MAX_SUBSCRIPTIONS_PER_USER,
+      });
+      return rows.map((r) => ({
+        service: pushHost(r.endpoint),
+        userAgent: (r.userAgent ?? "").slice(0, 120),
+        createdAt: r.createdAt.toISOString(),
+      }));
+    },
+
+    // Aviso de prueba a TODOS los aparatos de la cuenta (para comprobar que llegan con la app cerrada).
+    async notifyTest(userId: string): Promise<PushOutcome & { devices: number; ready: boolean }> {
+      const ctx = await init();
+      if (!ctx) return { sent: 0, removed: 0, failed: 0, errors: [], devices: 0, ready: false };
+
+      const subs = await prisma.pushSubscription.findMany({ where: { userId }, take: MAX_SUBSCRIPTIONS_PER_USER });
+      if (subs.length === 0) return { sent: 0, removed: 0, failed: 0, errors: [], devices: 0, ready: true };
+
+      const payload = JSON.stringify({
+        title: "Aviso de prueba",
+        body: "Si ves esto, los avisos con la aplicación cerrada funcionan.",
+        tag: "jcv-test",
+        channelId: null,
+      });
+      const outcome = await deliver(ctx, subs, payload, { TTL: 300, urgency: "high" });
+      return { ...outcome, devices: subs.length, ready: true };
     },
   };
 }

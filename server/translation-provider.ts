@@ -137,6 +137,26 @@ type Once =
   | { ok: true; result: TranslateResult }
   | { ok: false; reason: string; sentThinkingOff: boolean; emptyReply: boolean; http400: boolean };
 
+// Qué significa cada código de error del proveedor, en palabras llanas.
+export function explainStatus(status: number): string {
+  switch (true) {
+    case status === 401:
+      return "la llave de SiliconFlow no es válida (revisa SILICONFLOW_API_KEY) (HTTP 401)";
+    case status === 402:
+      return "tu cuenta de SiliconFlow NO TIENE SALDO para este modelo: recárgala en siliconflow.com (HTTP 402)";
+    case status === 403:
+      return "tu cuenta de SiliconFlow no tiene permiso para este modelo (HTTP 403)";
+    case status === 404:
+      return "ese modelo no existe en tu cuenta de SiliconFlow (HTTP 404)";
+    case status === 429:
+      return "SiliconFlow pidió esperar por exceso de uso (HTTP 429)";
+    case status >= 500:
+      return `falla temporal de SiliconFlow (HTTP ${status})`;
+    default:
+      return `el proveedor respondió HTTP ${status}`;
+  }
+}
+
 // Mensaje de error del proveedor, corto y en una línea (no incluye llaves ni el texto del usuario).
 const brief = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 140);
 
@@ -177,7 +197,7 @@ async function once(
       } catch {
         /* sin detalle */
       }
-      return fail(`el proveedor respondió HTTP ${response.status}${detail}`, { http400: response.status === 400 });
+      return fail(`${explainStatus(response.status)}${detail}`, { http400: response.status === 400 });
     }
 
     const result = (await response.json()) as {
