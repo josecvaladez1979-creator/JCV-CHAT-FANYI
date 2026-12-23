@@ -75,6 +75,60 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose, cur
   const [push, setPush] = useState<PushStatus | 'loading'>('loading');
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState<string | null>(null);
+  const [testBusy, setTestBusy] = useState(false);
+  const [testMsg, setTestMsg] = useState<string | null>(null);
+
+  // Aviso de prueba: se manda 10 s después para dar tiempo de cerrar la app (con la app a la vista no se muestra).
+  const runPushTest = async () => {
+    setTestBusy(true);
+    setTestMsg(null);
+    try {
+      const status = await api.pushStatus();
+      if (!status.serverReady) {
+        setTestMsg('El servidor no tiene los avisos listos todavía.');
+        return;
+      }
+      if (status.devices.length === 0) {
+        setTestMsg(
+          'El servidor NO tiene ningún aparato suscrito en tu cuenta (por eso no llegan los avisos). Toca "Desactivar avisos" y luego "Activar avisos" otra vez.'
+        );
+        return;
+      }
+      await api.pushTest(10);
+      const n = status.devices.length;
+      setTestMsg(
+        `Listo: tu cuenta tiene ${n} aparato${n === 1 ? '' : 's'} registrado${n === 1 ? '' : 's'}. Ahora CIERRA la aplicación o ponla en segundo plano: en unos 10 segundos debería llegar un aviso. Después vuelve aquí y toca "Ver resultado".`
+      );
+    } catch (error: any) {
+      setTestMsg(error?.message || 'No se pudo enviar el aviso de prueba.');
+    } finally {
+      setTestBusy(false);
+    }
+  };
+
+  const showPushResult = async () => {
+    setTestBusy(true);
+    try {
+      const { result } = await api.pushTestResult();
+      if (!result) {
+        setTestMsg('Todavía no hay resultado: espera unos segundos y vuelve a tocar "Ver resultado" (o envía la prueba).');
+      } else if (result.sent > 0 && result.failed === 0) {
+        setTestMsg(
+          `El servidor entregó el aviso a ${result.sent} aparato(s). Si NO apareció en tu teléfono, el problema está en el teléfono: revisa que las notificaciones del navegador estén permitidas y que la batería no esté ahorrando energía para la app (en Samsung: Ajustes > Batería > Aplicaciones en suspensión).`
+        );
+      } else if (result.failed > 0) {
+        setTestMsg(`Falló el envío: ${result.errors.join(' · ') || 'motivo desconocido'}.`);
+      } else if (result.removed > 0) {
+        setTestMsg('Ese aparato ya no existía para el servicio de avisos y se quitó. Toca "Activar avisos" otra vez.');
+      } else {
+        setTestMsg('No había aparatos registrados. Toca "Activar avisos" otra vez.');
+      }
+    } catch (error: any) {
+      setTestMsg(error?.message || 'No se pudo leer el resultado.');
+    } finally {
+      setTestBusy(false);
+    }
+  };
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
   // Al abrir la ventana se revisa el estado real de los avisos de este aparato.
@@ -287,6 +341,33 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose, cur
                 >
                   Desactivar avisos
                 </button>
+
+                <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                  <p className="text-[11px] text-slate-300 font-semibold">¿No te llegan avisos con la app cerrada?</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={testBusy}
+                      onClick={() => void runPushTest()}
+                      className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      {testBusy ? 'Revisando…' : 'Enviar aviso de prueba'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={testBusy}
+                      onClick={() => void showPushResult()}
+                      className="px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 disabled:opacity-60 text-slate-100 text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      Ver resultado
+                    </button>
+                  </div>
+                  {testMsg && (
+                    <p role="status" className="text-[11px] leading-relaxed text-slate-200">
+                      {testMsg}
+                    </p>
+                  )}
+                </div>
               </div>
             )}
             {push === 'off' && (

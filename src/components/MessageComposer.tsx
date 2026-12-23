@@ -241,6 +241,14 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
         </div>
       </div>
 
+      {(isChannelE2EE || e2eeEnabled) && (
+        <p className="px-2 pb-2 text-[10px] leading-snug text-amber-300/90">
+          Con el cifrado activado, tus mensajes <strong>no se traducen ni se leen en voz alta</strong> y solo los entiende
+          quien tenga <strong>tu misma frase secreta</strong>.{' '}
+          {!isChannelE2EE && 'Toca “Cifrado activado” para quitarlo y que se traduzcan.'}
+        </p>
+      )}
+
       {isRecording ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 p-2.5 rounded-2xl bg-rose-950/40 border border-rose-800/60 shadow-lg animate-pulse">
           <div className="flex items-center gap-2 text-rose-400 font-mono text-xs shrink-0">

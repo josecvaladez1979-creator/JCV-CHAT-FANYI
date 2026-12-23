@@ -77,6 +77,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
   const isTranslated = !showOriginal && Boolean(translatedText) && message.senderLanguage !== viewerLanguage;
 
+  // Mensaje cifrado que este aparato no puede abrir (clave distinta): no hay nada que leer en voz alta.
+  const isUnreadableE2EE = Boolean(message.isE2EE) && !decryptedContent;
+
   const getLangFlag = (code: string) => {
     return SUPPORTED_LANGUAGES.find((l) => l.code === code)?.flag || '🌐';
   };
@@ -301,7 +304,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
             <div className="flex items-center gap-1.5">
               {/* Text-to-Speech button (en una nota de voz sin texto no hay nada que leer) */}
-              {(!isVoiceNote || activeText) && (
+              {!isUnreadableE2EE && (!isVoiceNote || activeText) && (
               <button
                 onClick={handleTTS}
                 className={`p-1 rounded-md transition-colors ${
@@ -311,7 +314,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                     ? 'hover:bg-white/20 text-indigo-100'
                     : 'hover:bg-slate-700 text-slate-300'
                 }`}
-                title={isSpeakingTTS ? 'Detener voz' : 'Escuchar pronunciación (TTS Qwen)'}
+                title={isSpeakingTTS ? 'Detener voz' : 'Escuchar el mensaje en voz alta'}
               >
                 {isSpeakingTTS ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </button>
