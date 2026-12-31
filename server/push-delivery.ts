@@ -80,3 +80,14 @@ export async function deliverPush(
 
   return result;
 }
+
+// ¿A qué cuenta está ligado un aparato en el servidor?
+//  · saved: a la cuenta que pregunta (todo bien)
+//  · other_account: a OTRA cuenta (un aparato solo avisa a la última cuenta que entró en él)
+//  · missing: el servidor no lo conoce (por eso no llegan los avisos con la app cerrada)
+export type DeviceOwnership = "saved" | "other_account" | "missing";
+
+export function classifyDevice(ownerUserId: string | null | undefined, userId: string): DeviceOwnership {
+  if (!ownerUserId) return "missing";
+  return ownerUserId === userId ? "saved" : "other_account";
+}

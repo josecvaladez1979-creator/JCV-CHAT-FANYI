@@ -1,6 +1,6 @@
 import { prisma } from "./db";
 import { buildCallPayload, buildPushPayload, createThrottle, topicFor, type PushSubscriptionInput } from "./push-rules";
-import { deliverPush, pushHost, type PushOutcome } from "./push-delivery";
+import { classifyDevice, deliverPush, pushHost, type DeviceOwnership, type PushOutcome } from "./push-delivery";
 
 // ========================================================
 // NOTIFICACIONES PUSH — avisos con la aplicación CERRADA
@@ -242,6 +242,13 @@ export function createPushService(deps: PushDeps = {}) {
         userAgent: (r.userAgent ?? "").slice(0, 120),
         createdAt: r.createdAt.toISOString(),
       }));
+    },
+
+    // ¿Este aparato (por su dirección de aviso) está ligado a esta cuenta?
+    async checkDevice(userId: string, endpoint: string): Promise<DeviceOwnership> {
+      if (typeof endpoint !== "string" || endpoint.length === 0 || endpoint.length > 2048) return "missing";
+      const row = await prisma.pushSubscription.findUnique({ where: { endpoint }, select: { userId: true } });
+      return classifyDevice(row?.userId, userId);
     },
 
     // Aviso de prueba a TODOS los aparatos de la cuenta (para comprobar que llegan con la app cerrada).
