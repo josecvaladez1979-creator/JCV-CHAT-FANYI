@@ -3,7 +3,7 @@ import { X, Camera, Trash2, Loader2, Check, Bell, Volume2, Download } from 'luci
 import { User } from '../types';
 import { api } from '../services/api';
 import { getSoundEnabled, playReceiveSound, setSoundEnabled } from '../utils/notify';
-import { PushStatus, disablePush, enablePush, getPushStatus } from '../utils/push';
+import { PushStatus, currentPushEndpoint, disablePush, enablePush, getPushStatus } from '../utils/push';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface ProfileModalProps {
@@ -83,21 +83,38 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose, cur
     setTestBusy(true);
     setTestMsg(null);
     try {
-      const status = await api.pushStatus();
+      // 1) ¿Este aparato tiene avisos activados?
+      const local = await currentPushEndpoint();
+      if (!local) {
+        setTestMsg('Este aparato NO tiene los avisos activados. Toca "Activar avisos (también con la app cerrada)".');
+        return;
+      }
+
+      // 2) ¿El servidor lo tiene ligado a ESTA cuenta? Si no, se repara solo.
+      let status = await api.pushStatus(local.endpoint);
       if (!status.serverReady) {
         setTestMsg('El servidor no tiene los avisos listos todavía.');
         return;
       }
-      if (status.devices.length === 0) {
-        setTestMsg(
-          'El servidor NO tiene ningún aparato suscrito en tu cuenta (por eso no llegan los avisos). Toca "Desactivar avisos" y luego "Activar avisos" otra vez.'
-        );
-        return;
+      let repaired = '';
+      if (status.thisDevice !== 'saved') {
+        const before = status.thisDevice;
+        await api.subscribePush(local.json);
+        status = await api.pushStatus(local.endpoint);
+        if (status.thisDevice !== 'saved') {
+          setTestMsg('El servidor no pudo guardar este aparato. Toca "Desactivar avisos" y luego "Activar avisos".');
+          return;
+        }
+        repaired =
+          before === 'other_account'
+            ? 'Este aparato estaba ligado a OTRA cuenta (un aparato solo avisa a la última cuenta que entró): ya lo até a esta. '
+            : 'El servidor no tenía registrado este aparato (por eso no llegaban los avisos con la app cerrada): ya lo registré. ';
       }
+
       await api.pushTest(10);
       const n = status.devices.length;
       setTestMsg(
-        `Listo: tu cuenta tiene ${n} aparato${n === 1 ? '' : 's'} registrado${n === 1 ? '' : 's'}. Ahora CIERRA la aplicación o ponla en segundo plano: en unos 10 segundos debería llegar un aviso. Después vuelve aquí y toca "Ver resultado".`
+        `${repaired}Listo: tu cuenta tiene ${n} aparato${n === 1 ? '' : 's'} registrado${n === 1 ? '' : 's'}. Ahora CIERRA la aplicación o ponla en segundo plano: en unos 10 segundos debería llegar un aviso. Después vuelve aquí y toca "Ver resultado".`
       );
     } catch (error: any) {
       setTestMsg(error?.message || 'No se pudo enviar el aviso de prueba.');
