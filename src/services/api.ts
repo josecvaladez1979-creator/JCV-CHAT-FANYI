@@ -359,6 +359,34 @@ export const api = {
     if (!res.ok) throw new Error('No se pudo quitar el aviso');
   },
 
+  // Diagnóstico de avisos: qué aparatos tiene el servidor para esta cuenta.
+  // Con `endpoint` también dice si ESTE aparato está ligado a la cuenta.
+  async pushStatus(endpoint?: string) {
+    const res = await request('/api/push/status' + (endpoint ? `?endpoint=${encodeURIComponent(endpoint)}` : ''));
+    return jsonOrThrow(res, 'No se pudo consultar el estado de los avisos') as Promise<{
+      serverReady: boolean;
+      devices: { service: string; userAgent: string; createdAt: string }[];
+      thisDevice: 'saved' | 'other_account' | 'missing' | null;
+    }>;
+  },
+
+  // Aviso de prueba (con retraso para dar tiempo de cerrar la aplicación).
+  async pushTest(delaySeconds = 10) {
+    const res = await request('/api/push/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ delaySeconds }),
+    });
+    return jsonOrThrow(res, 'No se pudo enviar el aviso de prueba');
+  },
+
+  async pushTestResult() {
+    const res = await request('/api/push/test');
+    return jsonOrThrow(res, 'No se pudo leer el resultado') as Promise<{
+      result: null | { at: string; devices: number; sent: number; failed: number; removed: number; errors: string[]; ready: boolean };
+    }>;
+  },
+
   // Cierra la sesión en el servidor (revoca la renovación) y borra el token local.
   async logout() {
     try {
