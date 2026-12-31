@@ -73,7 +73,14 @@ export async function enablePush(env: PushEnv = defaultEnv()): Promise<{ ok: boo
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(publicKey),
     });
-    await env.client.subscribePush(sub.toJSON());
+    try {
+      await env.client.subscribePush(sub.toJSON());
+    } catch (error) {
+      // Si el servidor no guardó el aparato, tampoco debe quedar "activado" aquí: se vería en verde
+      // pero nunca llegaría un aviso con la aplicación cerrada.
+      await sub.unsubscribe().catch(() => {});
+      throw error;
+    }
     return { ok: true };
   } catch (error: any) {
     return { ok: false, message: error?.message || 'No se pudieron activar los avisos.' };
@@ -94,6 +101,17 @@ export async function disablePush(env: PushEnv = defaultEnv()): Promise<void> {
 
 // Al iniciar sesión: si este aparato ya tiene avisos, se vuelven a ligar a la cuenta actual.
 // Así, si cambias de cuenta en el mismo teléfono, los avisos llegan a la correcta.
+export async function currentPushEndpoint(env: PushEnv = defaultEnv()): Promise<{ endpoint: string; json: any } | null> {
+  try {
+    if (!pushSupported(env)) return null;
+    const registration = await readyRegistration(env, 5000);
+    const sub = await registration.pushManager.getSubscription();
+    return sub ? { endpoint: sub.endpoint, json: sub.toJSON() } : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function syncPushSubscription(env: PushEnv = defaultEnv()): Promise<void> {
   try {
     if (!pushSupported(env) || env.Notif.permission !== 'granted') return;
