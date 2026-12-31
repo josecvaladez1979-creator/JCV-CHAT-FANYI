@@ -98,9 +98,12 @@ pushRouter.get(
   "/status",
   asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
+    const endpoint = typeof req.query.endpoint === "string" ? req.query.endpoint : null;
     res.status(200).json({
       serverReady: Boolean(await pushService.getPublicKey()),
       devices: await pushService.listDevices(req.user!.id),
+      // Solo si el aparato manda su dirección: ¿está ligado a esta cuenta?
+      thisDevice: endpoint ? await pushService.checkDevice(req.user!.id, endpoint) : null,
     });
   })
 );
