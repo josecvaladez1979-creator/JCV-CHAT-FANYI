@@ -116,7 +116,20 @@
       add(push, null, "Servidor de avisos", "Para revisarlo, inicia sesión en la aplicación y vuelve aquí.");
     } else {
       try {
-        const res = await fetch("/api/push/public-key", { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+        const ask = (t) => fetch("/api/push/public-key", { headers: { Authorization: "Bearer " + t }, cache: "no-store" });
+        let res = await ask(token);
+        if (res.status === 401) {
+          // El token de acceso dura 15 minutos: se renueva con la sesión guardada, como hace la aplicación.
+          try {
+            const renewed = await fetch("/api/auth/refresh", { method: "POST", credentials: "include" });
+            const data = await renewed.json().catch(() => ({}));
+            const fresh = data.accessToken || data.token;
+            if (renewed.ok && fresh) {
+              try { localStorage.setItem("jcv_token", fresh); } catch (e) { /* nada */ }
+              res = await ask(fresh);
+            }
+          } catch (e) { /* se muestra el 401 */ }
+        }
         const body = await res.json().catch(() => ({}));
         add(push, res.ok, "El servidor tiene los avisos listos", res.ok ? "Sí" : `No (respuesta ${res.status}). ${body.error || ""}`);
       } catch (e) {
