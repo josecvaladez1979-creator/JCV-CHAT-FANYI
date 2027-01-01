@@ -101,6 +101,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       await speakText(activeText, langToSpeak);
     } catch (e) {
       console.warn('TTS error:', e);
+      alert(e instanceof Error ? e.message : 'No se pudo leer el mensaje en voz alta.');
     } finally {
       setIsSpeakingTTS(false);
     }

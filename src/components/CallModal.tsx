@@ -13,6 +13,7 @@ import {
   SwitchCamera,
   Sparkles,
   Volume2,
+  Info,
 } from 'lucide-react';
 import { User } from '../types';
 import { api } from '../services/api';
@@ -20,6 +21,7 @@ import { realtimeChat } from '../services/sse';
 import { incrementCallQuota } from '../utils/quota';
 import { t } from '../jcv-world.js';
 import { CallHandshake } from '../utils/callHandshake';
+import { describeCallStats, summarizeCallStats, type CallStatsSummary, type StatsSnapshot } from '../utils/callStats';
 
 export interface ActiveCall {
   callId: string; // lo da el servidor al pedir la llamada
@@ -63,6 +65,9 @@ export const CallModal: React.FC<CallModalProps> = ({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
+  const [audioBlocked, setAudioBlocked] = useState(false); // el navegador no dejó sonar la voz del otro
+  const [showInfo, setShowInfo] = useState(false);
+  const [statsLines, setStatsLines] = useState<string[]>([]);
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
@@ -112,8 +117,12 @@ export const CallModal: React.FC<CallModalProps> = ({
 
     let cancelled = false;
     let pc: RTCPeerConnection | null = null;
-    const remoteAudio = new Audio();
+    // Reproductor de la voz del otro: dentro de la página (oculto) para que el navegador lo trate como audio de la llamada.
+    const remoteAudio = document.createElement('audio');
     remoteAudio.autoplay = true;
+    remoteAudio.setAttribute('playsinline', '');
+    remoteAudio.style.display = 'none';
+    document.body.appendChild(remoteAudio);
     remoteAudioRef.current = remoteAudio;
 
     const send = (signal: Record<string, unknown>) =>
@@ -147,12 +156,12 @@ export const CallModal: React.FC<CallModalProps> = ({
           let media: MediaStream;
           try {
             media = await navigator.mediaDevices.getUserMedia({
-              audio: true,
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
               video: callType === 'video' ? { facingMode: 'user', width: 640, height: 480 } : false,
             });
           } catch (mediaErr) {
             console.warn('Sin cámara, se intenta solo con micrófono:', mediaErr);
-            media = await navigator.mediaDevices.getUserMedia({ audio: true });
+            media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
           }
           localStorage.setItem('jcv_perm_granted', 'true');
           (window as any).localStream = media;
@@ -188,7 +197,13 @@ export const CallModal: React.FC<CallModalProps> = ({
           remoteStreamRef.current = remote;
           // El sonido sale siempre por este reproductor (también con la llamada minimizada).
           remoteAudio.srcObject = remote;
-          remoteAudio.play().catch(() => {});
+          remoteAudio
+            .play()
+            .then(() => setAudioBlocked(false))
+            .catch((e: any) => {
+              // El navegador exige un toque para dejar sonar el audio: se le pide a la persona.
+              if (e?.name === 'NotAllowedError') setAudioBlocked(true);
+            });
           if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
         };
 
@@ -225,6 +240,7 @@ export const CallModal: React.FC<CallModalProps> = ({
       cancelled = true;
       unsubSignal();
       remoteAudio.srcObject = null;
+      remoteAudio.remove();
       remoteAudioRef.current = null;
       remoteStreamRef.current = null;
       if (localStreamRef.current) {
@@ -238,6 +254,47 @@ export const CallModal: React.FC<CallModalProps> = ({
       }
     };
   }, [activeCall?.callId, isIncoming]);
+
+  // Cada llamada empieza limpia: antes se quedaban el micrófono "silenciado" o la cámara apagada de la llamada anterior.
+  useEffect(() => {
+    if (!activeCall) return;
+    setIsMuted(false);
+    setIsVideoDisabled(activeCall.callType === 'voice');
+    setIsScreenSharing(false);
+    setIsMinimized(false);
+    setAudioBlocked(false);
+    setShowInfo(false);
+    setStatsLines([]);
+  }, [activeCall?.callId]);
+
+  // Panel de diagnóstico: cada 2 segundos lee la conexión y explica si la voz se envía y llega.
+  const lastStatsRef = useRef<StatsSnapshot | null>(null);
+  useEffect(() => {
+    if (!showInfo || !activeCall) return;
+    lastStatsRef.current = null;
+    let cancelled = false;
+
+    const sample = async () => {
+      const pc = peerConnectionRef.current;
+      if (!pc) return;
+      try {
+        const report = await pc.getStats();
+        if (cancelled) return;
+        const summary: CallStatsSummary = summarizeCallStats(report.values(), lastStatsRef.current);
+        lastStatsRef.current = summary.snapshot;
+        setStatsLines(describeCallStats(summary, { muted: isMuted, audioBlocked }));
+      } catch {
+        /* sin datos por ahora */
+      }
+    };
+
+    sample();
+    const timer = setInterval(sample, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [showInfo, activeCall?.callId, isMuted, audioBlocked]);
 
   // Los <video> cambian al minimizar o expandir: se vuelve a conectar la imagen.
   useEffect(() => {
@@ -476,9 +533,12 @@ export const CallModal: React.FC<CallModalProps> = ({
         {/* Top Header Bar */}
         <div className="absolute top-0 inset-x-0 p-4 z-20 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
           <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-mono font-medium">
+            <span
+              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-mono font-medium"
+              title="Cifrado de extremo a extremo (DTLS-SRTP)"
+            >
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span data-i18n="encrypted">{t('encrypted')} (DTLS-SRTP)</span>
+              <span data-i18n="encrypted">{t('encrypted')}</span>
             </span>
             <span className="text-xs font-mono text-slate-300 bg-slate-900/60 px-2 py-0.5 rounded-full border border-slate-700">
               {activeCall.status === 'calling' ? 'Llamando…' : formatTimer(callDuration)}
@@ -496,14 +556,49 @@ export const CallModal: React.FC<CallModalProps> = ({
             )}
           </div>
 
-          <button
-            onClick={() => setIsMinimized(true)}
-            className="p-2 rounded-xl bg-slate-900/60 hover:bg-slate-800 text-slate-300 border border-slate-700 transition-colors"
-            title="Minimizar a Picture-in-Picture"
-          >
-            <Minimize2 className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowInfo((v) => !v)}
+              className={`p-2 rounded-xl border transition-colors ${
+                showInfo ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200' : 'bg-slate-900/60 hover:bg-slate-800 text-slate-300 border-slate-700'
+              }`}
+              title="Ver si la voz se envía y llega"
+            >
+              <Info className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => setIsMinimized(true)}
+              className="p-2 rounded-xl bg-slate-900/60 hover:bg-slate-800 text-slate-300 border border-slate-700 transition-colors"
+              title="Minimizar a Picture-in-Picture"
+            >
+              <Minimize2 className="w-4 h-4" />
+            </button>
+          </div>
         </div>
+
+        {audioBlocked && (
+          <button
+            type="button"
+            onClick={() =>
+              remoteAudioRef.current
+                ?.play()
+                .then(() => setAudioBlocked(false))
+                .catch(() => {})
+            }
+            className="absolute top-20 inset-x-4 z-30 p-3 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold text-center shadow-lg"
+          >
+            🔊 Toca aquí para activar el sonido de la llamada
+          </button>
+        )}
+
+        {showInfo && (
+          <div role="status" className="absolute top-36 inset-x-4 z-30 p-3 rounded-xl bg-slate-950/95 border border-slate-700 text-[11px] leading-relaxed text-slate-200 space-y-1">
+            <p className="font-bold text-white">Diagnóstico de la llamada</p>
+            {(statsLines.length ? statsLines : ['Midiendo la conexión…']).map((l, i) => (
+              <p key={i}>{l}</p>
+            ))}
+          </div>
+        )}
 
         {/* Video / Audio Viewport */}
         <div className="relative flex-1 w-full bg-slate-900 flex items-center justify-center overflow-hidden">
@@ -553,7 +648,7 @@ export const CallModal: React.FC<CallModalProps> = ({
 
               <div className="text-center">
                 <h3 className="text-lg font-bold text-white">{peer.name}</h3>
-                <p className="text-xs text-indigo-400 font-medium">#{activeCall.channelName}</p>
+                <p className="text-xs text-indigo-400 font-medium">Llamada de voz</p>
                 <div className="flex items-center justify-center gap-1 mt-3">
                   {[30, 60, 90, 50, 80, 40, 70, 95, 60, 40, 75, 50].map((h, i) => (
                     <div
