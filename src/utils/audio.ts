@@ -57,10 +57,37 @@ function loadVoices(timeoutMs = 1500): Promise<SpeechSynthesisVoice[]> {
   });
 }
 
+// Qué significa cada error de la voz del aparato, en palabras llanas.
+export function ttsErrorMessage(code?: string): string {
+  switch (code) {
+    case 'not-allowed':
+      return 'El navegador bloqueó la voz. Toca la bocina otra vez.';
+    case 'language-unavailable':
+      return 'Este aparato no tiene voz para ese idioma. Instálala en Ajustes > Administración general > Texto a voz.';
+    case 'synthesis-unavailable':
+    case 'synthesis-failed':
+      return 'Este aparato no tiene un motor de voz disponible. Instala "Texto a voz de Google" o prueba con otro navegador.';
+    case 'audio-busy':
+    case 'audio-hardware':
+      return 'El altavoz está ocupado o no disponible en este momento.';
+    default:
+      return 'No se pudo leer el mensaje en voz alta.';
+  }
+}
+
+export const TTS_NOT_STARTED_MESSAGE =
+  'Este aparato no empezó a hablar. Revisa el volumen multimedia y que tenga instalado "Texto a voz" (en Android: Ajustes > Administración general > Texto a voz).';
+
 /**
  * Lee un texto en voz alta con la voz del aparato (Web Speech API).
+ * Si el aparato no puede hablar, falla CON el motivo (antes quedaba en silencio sin decir nada).
  */
-export async function speakText(text: string, langCode: LanguageCode, rate = 1.0): Promise<void> {
+export async function speakText(
+  text: string,
+  langCode: LanguageCode,
+  rate = 1.0,
+  options: { startTimeoutMs?: number } = {}
+): Promise<void> {
   if (!('speechSynthesis' in window)) {
     throw new Error('Este navegador no puede leer en voz alta.');
   }
@@ -72,7 +99,7 @@ export async function speakText(text: string, langCode: LanguageCode, rate = 1.0
   const wanted = TTS_LANG_MAP[langCode] || 'es-MX';
   const voice = pickVoice(await loadVoices(), wanted);
 
-  return new Promise((resolve) => {
+  return new Promise<void>((resolve, reject) => {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = rate;
     utterance.pitch = 1.0;
@@ -82,10 +109,23 @@ export async function speakText(text: string, langCode: LanguageCode, rate = 1.0
     } else {
       utterance.lang = wanted.split('-')[0]; // "es": sin región, para que el aparato use la que tenga
     }
-    utterance.onend = () => resolve();
-    utterance.onerror = (e) => {
-      console.warn('Aviso de la voz del aparato:', e);
-      resolve(); // no bloquea nada si se interrumpe
+
+    // Si en unos segundos no empezó a hablar, el aparato no puede (sin motor de voz, volumen en cero…).
+    const watchdog = setTimeout(() => {
+      synth.cancel();
+      reject(new Error(TTS_NOT_STARTED_MESSAGE));
+    }, options.startTimeoutMs ?? 4000);
+
+    utterance.onstart = () => clearTimeout(watchdog);
+    utterance.onend = () => {
+      clearTimeout(watchdog);
+      resolve();
+    };
+    utterance.onerror = (e: any) => {
+      clearTimeout(watchdog);
+      // Cortarla a propósito no es un error.
+      if (e?.error === 'interrupted' || e?.error === 'canceled') resolve();
+      else reject(new Error(ttsErrorMessage(e?.error)));
     };
     synth.speak(utterance);
   });
